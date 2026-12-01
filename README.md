@@ -10,7 +10,7 @@ A Telegram bot that monitors your **Bambu Lab 3D printer** (A1 / P1 / X1 series)
 - 💾 **State Persistence** — Survives Add-on restarts. Recovers mid-print state silently without duplicate start alerts.
 - 📸 **Camera snapshots** — included on print start, progress milestones (25/50/75%), and completion.
 - 📬 **Smart notifications** — a short start notice, status after layers 1 and 3 finish (when layers 2 and 4 begin), then the existing 25/50/75% milestones, completion, failure, low-filament, and new spool detection. Early status notices include updated weight and time estimates and are saved across restarts. If MQTT skips both early thresholds, only one current status is sent.
-- 🤖 **Direct Gadget API** — inspect the HA camera every 40 seconds during printing, with local pause and acknowledged reminders, independent of webhook quotas.
+- 🤖 **Direct Gadget API** — inspect the HA camera every 20 seconds during printing, with local pause and acknowledged reminders, independent of webhook quotas.
 - 🚨 **OctoEverywhere alerts** — optional Gadget failure warnings, intervention requests and bed-cooled notices, with duplicate filtering.
 - 🎛️ **Remote control** — pause, resume, and cancel prints directly from Telegram.
 - 📋 **Print history** — every completed print is logged; view the last 10 with `/history`.
@@ -237,7 +237,7 @@ reading or a live spool balance. Existing completed prints are not backfilled.
 | `octoeverywhere_notifications` | | Enable the authenticated local OctoEverywhere notification receiver (default: `false`) |
 | `gadget_api_enabled` | | Enable direct camera inspections through Gadget API (default: `false`) |
 | `gadget_api_key` | | Private Gadget API key; password field, required for direct inspections |
-| `gadget_interval_seconds` | | Inspection delay, default `40` seconds; range 40–3600; respects a larger server minimum |
+| `gadget_interval_seconds` | | Inspection delay, default `20` seconds; range 20–3600; respects a larger server minimum |
 | `ha_light_entity` | | HA light entity ID (auto-discovered if blank) |
 | `ha_weight_entity` | | HA weight sensor entity ID (auto-discovered if blank) |
 | `bambu_username` | | Bambu Cloud email (for cloud MQTT fallback) |
@@ -382,7 +382,7 @@ material, spool ID and remaining grams. The picker has navigation buttons;
 long inventory lists continue in additional messages without truncation.
 This updates the bot's Spoolman mapping only, not printer material settings.
 
-## Direct Gadget API inspections (v2.0.29)
+## Direct Gadget API inspections (v2.0.30)
 
 This is an optional direct connection to Gadget failure detection using the same
 Home Assistant camera as `/cam`. It does not require an OctoEverywhere Supporter
@@ -398,9 +398,13 @@ and Telegram delivers the reminders. It does not enable AI chat or use OpenAI.
 3. In BambuBuddy's private add-on settings set:
    - `gadget_api_enabled: true`
    - `gadget_api_key`: paste your private key here, never in Telegram or Git.
-   - `gadget_interval_seconds: 40`
+   - `gadget_interval_seconds: 20`
 4. Save and restart. During a print, use `/status` to see whether the API is
    inspecting, waiting, or unavailable, and the age of its last result.
+
+Upgrading from v2.0.29 preserves an explicitly saved 40-second interval. To switch
+to the new 20-second default, set `gadget_interval_seconds: 20`, save and restart.
+Urgent reminders remain every 60 seconds.
 
 Direct mode can join the currently running print once fresh MQTT state is available;
 it does not need an OctoEverywhere print-start webhook. A separate analysis context
@@ -413,7 +417,7 @@ by this bot. Context URLs are private capabilities stored with file mode 0600 in
 
 - Checks run only for a connected printer with fresh MQTT state reporting `RUNNING`.
   They stop during preparation, pause, completion, and disconnected/stale state.
-- Each inspection is followed by a **40-second** delay by default. A larger
+- Each inspection is followed by a **20-second** delay by default. A larger
   `NextProcessIntervalSec.Minimum` or `Retry-After` from the API lengthens the wait.
   The optional faster-inspection hint does not shorten your chosen interval.
 - Either `WarningSuggested` or `PauseSuggested` triggers the existing Pause and
@@ -443,8 +447,8 @@ by this bot. Context URLs are private capabilities stored with file mode 0600 in
   replays an uncertain inspection or switches URLs to evade account/usage limits.
 
 As of December 2, 2026, the separate Gadget API allowance is **90,000 inspections
-per monthly billing period**. At one check per 40 seconds this is approximately
-**1,000 printer-hours**, with usage shared across all tools/printers on the account.
+per monthly billing period**. At one check per 20 seconds this is approximately
+**500 printer-hours** (or 1,000 at a 40-second interval), with usage shared across all tools/printers on the account.
 Actual polling may be slower due to camera/network latency or the server minimum.
 The bot does not change account billing settings: leave **Free Usage Only** enabled
 to stop at the allowance instead of permitting paid overage. See the current

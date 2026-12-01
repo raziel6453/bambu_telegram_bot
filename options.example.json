@@ -10,7 +10,7 @@
   "octoeverywhere_notifications": false,
   "gadget_api_enabled": false,
   "gadget_api_key": "",
-  "gadget_interval_seconds": 40,
+  "gadget_interval_seconds": 20,
   "low_stock_threshold": 100,
   "language": "he"
 }

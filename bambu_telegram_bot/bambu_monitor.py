@@ -23,7 +23,7 @@ _octo_notifications = None
 _gadget_guard = None
 _gadget_api = None
 
-VERSION = "2.0.29"
+VERSION = "2.0.30"
 
 # ── Dependencies ──────────────────────────────────────────────────────────────
 try:
@@ -2335,7 +2335,7 @@ def main():
             try:
                 _gadget_api = GadgetAPI(os.path.join(DATA_DIR, "gadget_api_state.json"), key,
                                         _gadget_snapshot, ha_snapshot, _gadget_guard.receive_detection,
-                                        tg_send, interval=options.get("gadget_interval_seconds", 40),
+                                        tg_send, interval=options.get("gadget_interval_seconds", 20),
                                         language=LANGUAGE)
                 _gadget_api.start()
             except Exception as error:

@@ -60,11 +60,11 @@ class APITest(unittest.TestCase):
         self.now += seconds
         self.monitor.tick()
 
-    def test_single_context_and_exact_40_second_schedule_no_faster_hint(self):
+    def test_single_context_and_exact_20_second_schedule_no_faster_hint(self):
         self.http.post.side_effect = [creation(), result(FasterInspectionSuggested=True), result()]
         self.tick()
         self.assertEqual(self.http.post.call_count, 2)
-        self.tick(39)
+        self.tick(19)
         self.assertEqual(self.http.post.call_count, 2)
         self.tick(1)
         self.assertEqual(self.http.post.call_count, 3)
@@ -81,10 +81,21 @@ class APITest(unittest.TestCase):
         self.tick()
         self.monitor = self.make_monitor()
         self.http.post.side_effect = [result()]
-        self.tick(39)
+        self.tick(19)
         self.assertEqual(self.http.post.call_count, 2)
         self.tick(1)
         self.assertEqual(self.http.post.call_args.args[0], PRIMARY)
+
+    def test_explicit_40_second_setting_is_preserved(self):
+        self.monitor = api.GadgetAPI(self.path, 'private-key', lambda: dict(self.current), self.camera,
+                                    self.detection, self.notify, http=self.http,
+                                    clock=lambda: self.now, interval=40)
+        self.http.post.side_effect = [creation(), result(), result()]
+        self.tick()
+        self.tick(20)
+        self.assertEqual(self.http.post.call_count, 2)
+        self.tick(20)
+        self.assertEqual(self.http.post.call_count, 3)
 
     def test_service_minimum_and_retry_after_are_respected(self):
         self.http.post.side_effect = [creation(), result(NextProcessIntervalSec={'Minimum': 90}),
@@ -195,7 +206,7 @@ class APITest(unittest.TestCase):
         self.http.post.side_effect = [creation(), requests.Timeout('secret-context-url'), result()]
         self.tick()
         self.assertEqual(self.http.post.call_count, 2)
-        self.tick(39)
+        self.tick(19)
         self.assertEqual(self.http.post.call_count, 2)
         self.tick(1)
         self.assertEqual(self.http.post.call_args.args[0], FALLBACK)

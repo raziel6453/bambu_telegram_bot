@@ -49,11 +49,11 @@ def valid_process_url(url, context_id):
 
 
 class GadgetAPI:
-    def __init__(self, path, key, snapshot, camera, detection, notify, *, interval=40,
+    def __init__(self, path, key, snapshot, camera, detection, notify, *, interval=20,
                  language='he', clock=time.time, http=None):
         self.path, self.key = Path(path), key
         self.snapshot, self.camera, self.detection, self.notify = snapshot, camera, detection, notify
-        self.interval = max(40, int(interval))
+        self.interval = max(20, int(interval))
         self.language, self.clock = language, clock
         self.http = http or requests.Session()
         self.lock = threading.RLock()

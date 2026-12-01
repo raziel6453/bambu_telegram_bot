@@ -1,5 +1,5 @@
 name: "BambuBuddy"
-version: "2.0.29"
+version: "2.0.30"
 slug: "bambu_telegram_monitor"
 description: "Monitors Bambu Lab A1/P1/X1 printers and sends Telegram notifications. Supports Spoolman, HA camera, light control, and remote print management."
 url: "https://github.com/raziel6453/bambu_telegram_bot"
@@ -29,7 +29,7 @@ options:
   octoeverywhere_notifications: false
   gadget_api_enabled: false
   gadget_api_key: ""
-  gadget_interval_seconds: 40
+  gadget_interval_seconds: 20
   ha_camera_entity: ""
   ha_light_entity: ""
   ha_weight_entity: ""
@@ -49,7 +49,7 @@ schema:
   octoeverywhere_notifications: bool?
   gadget_api_enabled: bool?
   gadget_api_key: password?
-  gadget_interval_seconds: int(40,3600)?
+  gadget_interval_seconds: int(20,3600)?
   ha_camera_entity: str?
   ha_light_entity: str?
   ha_weight_entity: str?
