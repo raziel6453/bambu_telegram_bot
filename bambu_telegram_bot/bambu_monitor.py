@@ -14,14 +14,16 @@ from printer_diagnostics import PrinterDiagnostics
 from pause_reason import PauseReason
 from octoeverywhere_notifications import start_notifications, notification_text
 from gadget_guard import GadgetGuard, urgent_text
+from gadget_api import GadgetAPI
 
 _pause_reason = PauseReason()
 
 _diagnostics = PrinterDiagnostics()
 _octo_notifications = None
 _gadget_guard = None
+_gadget_api = None
 
-VERSION = "2.0.28"
+VERSION = "2.0.29"
 
 # ── Dependencies ──────────────────────────────────────────────────────────────
 try:
@@ -128,6 +130,7 @@ def setup_bot_commands():
         telebot.types.BotCommand("history", "Last 10 completed prints"),
         telebot.types.BotCommand("cam", "Live camera snapshot"),
         telebot.types.BotCommand("octo", "Set up OctoEverywhere alerts"),
+        telebot.types.BotCommand("gadgetretry", "Retry Gadget after fixing camera/account/quota"),
         telebot.types.BotCommand("pause", "Pause current print"),
         telebot.types.BotCommand("resume", "Resume paused print"),
         telebot.types.BotCommand("cancel", "Cancel print (asks confirmation)"),
@@ -241,7 +244,8 @@ STRINGS = {
             "/history — 10 הדפסות אחרונות\n\n"
             "🎥 <b>מצלמה</b>\n"
             "/cam — צילום חי\n\n"
-            "/octo — חיבור התראות OctoEverywhere\n\n"
+            "/octo — חיבור התראות OctoEverywhere\n"
+            "/gadgetretry — ניסיון Gadget נוסף אחרי תיקון תקלה או חידוש מכסה\n\n"
             "⚡ <b>שליטה מרחוק</b>\n"
             "/pause — עצירת הדפסה\n"
             "/resume — המשך הדפסה\n"
@@ -348,7 +352,8 @@ STRINGS = {
             "/history — Last 10 completed prints\n\n"
             "🎥 <b>Camera</b>\n"
             "/cam — Live snapshot (requires HA)\n\n"
-            "/octo — Set up OctoEverywhere alerts\n\n"
+            "/octo — Set up OctoEverywhere alerts\n"
+            "/gadgetretry — Retry Gadget after fixing account/quota issues\n\n"
             "⚡ <b>Remote Control</b>\n"
             "/pause — Pause current print\n"
             "/resume — Resume paused print\n"
@@ -1508,6 +1513,11 @@ def cmd_help(message):
 
 
 def _gadget_status_text():
+    if options.get("gadget_api_enabled", False):
+        if _gadget_api:
+            return _gadget_api.status_text()
+        return ("🤖 Gadget API לא פעיל. בדוק gadget_api_key ואת לוג התוסף." if LANGUAGE == "he"
+                else "🤖 Gadget API inactive. Check gadget_api_key and add-on logs.")
     if _octo_notifications:
         return _octo_notifications.gadget_status(LANGUAGE)
     if options.get("octoeverywhere_notifications", False):
@@ -1515,6 +1525,30 @@ def _gadget_status_text():
                 else "🤖 Gadget: notification receiver unavailable. Check /octo.")
     return ("🤖 Gadget: חיבור ההתראות לא הופעל בבוט. להגדרה: /octo." if LANGUAGE == "he"
             else "🤖 Gadget: alerts are not enabled in the bot. Set up with /octo.")
+
+
+def _route_gadget_webhook(event):
+    # Direct inspections own Gadget actions when enabled. Other Octo alerts
+    # continue normally; webhook quotas cannot disable direct inspections.
+    if options.get("gadget_api_enabled", False):
+        return 200
+    return _gadget_guard.receive(event) if _gadget_guard else 503
+
+
+@bot.message_handler(commands=["gadgetretry"])
+def cmd_gadget_retry(message):
+    if not chat_ok(message):
+        return
+    if not _gadget_api:
+        bot.reply_to(message, _gadget_status_text(), parse_mode=None)
+        return
+    try:
+        _gadget_api.retry()
+        text = ("🤖 Gadget ינסה שוב בבדיקה הבאה בזמן הדפסה. בדוק /status." if LANGUAGE == "he"
+                else "🤖 Gadget will retry on the next inspection while printing. Check /status.")
+    except OSError:
+        text = "❌ Gadget: could not save retry state. Check add-on logs."
+    bot.reply_to(message, text, parse_mode=None)
 
 
 @bot.message_handler(commands=["status"])
@@ -2282,8 +2316,9 @@ def main():
         options.get("inventory_share_token", "").strip(),
     )
 
-    global _octo_notifications, _gadget_guard
-    if options.get("octoeverywhere_notifications", False):
+    global _octo_notifications, _gadget_guard, _gadget_api
+    direct_enabled = options.get("gadget_api_enabled", False)
+    if options.get("octoeverywhere_notifications", False) or direct_enabled:
         try:
             _gadget_guard = GadgetGuard(os.path.join(DATA_DIR, "gadget_incidents.json"),
                                         _gadget_snapshot, _gadget_pause, _send_gadget_urgent)
@@ -2292,9 +2327,24 @@ def main():
             _gadget_guard = None
             log.error("Gadget automatic pause could not start (%s)", type(error).__name__)
             tg_send("❌ Gadget auto-pause unavailable. Check BambuBuddy logs; pause manually if needed.")
+    if direct_enabled:
+        key = options.get("gadget_api_key", "").strip()
+        if not key or not _gadget_guard:
+            tg_send("❌ Gadget API inactive. Set gadget_api_key in private add-on settings and restart.")
+        else:
+            try:
+                _gadget_api = GadgetAPI(os.path.join(DATA_DIR, "gadget_api_state.json"), key,
+                                        _gadget_snapshot, ha_snapshot, _gadget_guard.receive_detection,
+                                        tg_send, interval=options.get("gadget_interval_seconds", 40),
+                                        language=LANGUAGE)
+                _gadget_api.start()
+            except Exception as error:
+                _gadget_api = None
+                log.error("Gadget API could not start (%s)", type(error).__name__)
+                tg_send("❌ Gadget API could not start. Check add-on logs; monitoring is unavailable.")
     _octo_notifications = start_notifications(
         options.get("octoeverywhere_notifications", False), DATA_DIR, _send_octo_notification,
-        gadget_handler=_gadget_guard.receive if _gadget_guard else None,
+        gadget_handler=_route_gadget_webhook if (_gadget_guard or direct_enabled) else None,
     )
 
     # Start Telegram polling in background thread
@@ -2330,6 +2380,8 @@ def main():
         share_stop.set()
         if _octo_notifications:
             _octo_notifications.close()
+        if _gadget_api:
+            _gadget_api.close()
         if _gadget_guard:
             _gadget_guard.close()
 

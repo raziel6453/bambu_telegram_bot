@@ -16,5 +16,7 @@ octoeverywhere_notifications.json
 octoeverywhere_notifications.tmp
 gadget_incidents.json
 gadget_incidents.tmp
+gadget_api_state.json
+gadget_api_state.tmp
 ai_usage.json
 ai_usage.tmp

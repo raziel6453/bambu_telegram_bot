@@ -1,4 +1,4 @@
-"""Durable, acknowledged Gadget incidents. Only authenticated relay events enter here."""
+"""Durable Gadget incidents from authenticated webhooks or locally bound API results."""
 import copy
 import hashlib
 import json
@@ -49,7 +49,24 @@ class GadgetGuard:
             os.fsync(output.fileno())
         os.replace(temporary, self.path)
 
-    def receive(self, event):
+    def receive_detection(self, job, filename, episode):
+        """Internal API path: bind the result to the inspected local job, not a webhook."""
+        with self.lock:
+            current = self.snapshot()
+            if not current.get('fresh') or current.get('job') != job or current.get('state') != 'RUNNING':
+                return False
+            # Preserve a pending incident if switching from webhooks mid-print.
+            for record in self.incidents.values():
+                if record['job'] == job and not record['acked']:
+                    record['local'] = True
+                    self._save()
+                    return True
+            event = {'EventType': 7, 'PrinterId': 'local-gadget-api',
+                     'PrintId': hashlib.sha256(f'{job}|{episode}'.encode()).hexdigest(),
+                     'FileName': filename}
+            return self.receive(event, local_job=job) == 200
+
+    def receive(self, event, *, local_job=None):
         if event.get('EventType') not in (1, 2, 3, 7, 8):
             return 400
         source = hashlib.sha256(json.dumps([event['PrinterId'], event['PrintId']]).encode()).hexdigest()
@@ -91,10 +108,13 @@ class GadgetGuard:
                        and current.get('fresh') and current.get('job')
                        and current.get('state') in ('RUNNING', 'PAUSE')
                        and same_file(event.get('FileName'), current.get('filename')))
+            if local_job:
+                matches = current.get('fresh') and current.get('job') == local_job and current.get('state') == 'RUNNING'
             incident_id = secrets.token_hex(8)
             self.incidents[incident_id] = {
                 'id': incident_id, 'source': source, 'event': dict(event),
                 'job': current['job'] if matches else None,
+                'local': bool(local_job),
                 'created': now, 'acked': False, 'next_notice': now,
                 'next_pause': now, 'status': None,
             }
@@ -141,8 +161,8 @@ class GadgetGuard:
                 if record['acked']:
                     continue
                 matches = (bool(record['job']) and record['job'] == current.get('job')
-                           and self.active_print is not None
-                           and self.active_print['source'] == record['source'])
+                           and (record.get('local') or (self.active_print is not None
+                                and self.active_print['source'] == record['source'])))
                 if not matches:
                     status = 'unmatched'
                 elif not current.get('fresh'):

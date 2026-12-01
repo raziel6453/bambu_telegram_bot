@@ -10,6 +10,7 @@ A Telegram bot that monitors your **Bambu Lab 3D printer** (A1 / P1 / X1 series)
 - 💾 **State Persistence** — Survives Add-on restarts. Recovers mid-print state silently without duplicate start alerts.
 - 📸 **Camera snapshots** — included on print start, progress milestones (25/50/75%), and completion.
 - 📬 **Smart notifications** — a short start notice, status after layers 1 and 3 finish (when layers 2 and 4 begin), then the existing 25/50/75% milestones, completion, failure, low-filament, and new spool detection. Early status notices include updated weight and time estimates and are saved across restarts. If MQTT skips both early thresholds, only one current status is sent.
+- 🤖 **Direct Gadget API** — inspect the HA camera every 40 seconds during printing, with local pause and acknowledged reminders, independent of webhook quotas.
 - 🚨 **OctoEverywhere alerts** — optional Gadget failure warnings, intervention requests and bed-cooled notices, with duplicate filtering.
 - 🎛️ **Remote control** — pause, resume, and cancel prints directly from Telegram.
 - 📋 **Print history** — every completed print is logged; view the last 10 with `/history`.
@@ -135,6 +136,7 @@ updates through the configuration version.
 | `/light` | Toggle printer lamp on/off (requires HA light entity) |
 | `/debug` | Show raw MQTT payload and internal state for troubleshooting |
 | `/octo` | Set up selected OctoEverywhere alerts in your authorized private chat |
+| `/gadgetretry` | Retry direct Gadget inspections after fixing account/quota/context issues |
 | `/help` | Show all commands |
 
 ---
@@ -233,6 +235,9 @@ reading or a live spool balance. Existing completed prints are not backfilled.
 | `low_stock_threshold` | | Alert below this many grams (default: `100`) |
 | `ha_camera_entity` | | HA camera entity ID (auto-discovered if blank) |
 | `octoeverywhere_notifications` | | Enable the authenticated local OctoEverywhere notification receiver (default: `false`) |
+| `gadget_api_enabled` | | Enable direct camera inspections through Gadget API (default: `false`) |
+| `gadget_api_key` | | Private Gadget API key; password field, required for direct inspections |
+| `gadget_interval_seconds` | | Inspection delay, default `40` seconds; range 40–3600; respects a larger server minimum |
 | `ha_light_entity` | | HA light entity ID (auto-discovered if blank) |
 | `ha_weight_entity` | | HA weight sensor entity ID (auto-discovered if blank) |
 | `bambu_username` | | Bambu Cloud email (for cloud MQTT fallback) |
@@ -377,6 +382,76 @@ material, spool ID and remaining grams. The picker has navigation buttons;
 long inventory lists continue in additional messages without truncation.
 This updates the bot's Spoolman mapping only, not printer material settings.
 
+## Direct Gadget API inspections (v2.0.29)
+
+This is an optional direct connection to Gadget failure detection using the same
+Home Assistant camera as `/cam`. It does not require an OctoEverywhere Supporter
+subscription or notification webhooks. The existing MQTT connection handles Pause
+and Telegram delivers the reminders. It does not enable AI chat or use OpenAI.
+
+### Setup
+
+1. Verify `/cam` returns a current image. The camera must supply JPEG images up to
+   6 MiB. Use your existing `ha_camera_entity` (for example `camera.a1_camera`).
+2. Get your own key at [Gadget API](https://octoeverywhere.com/gadgetapi).
+   Keep **Free Usage Only** enabled there. No billing setup is required.
+3. In BambuBuddy's private add-on settings set:
+   - `gadget_api_enabled: true`
+   - `gadget_api_key`: paste your private key here, never in Telegram or Git.
+   - `gadget_interval_seconds: 40`
+4. Save and restart. During a print, use `/status` to see whether the API is
+   inspecting, waiting, or unavailable, and the age of its last result.
+
+Direct mode can join the currently running print once fresh MQTT state is available;
+it does not need an OctoEverywhere print-start webhook. A separate analysis context
+is created per local print and saved across restarts. Changing the key starts a
+context under the new key. Images are sent to OctoEverywhere for analysis, not stored
+by this bot. Context URLs are private capabilities stored with file mode 0600 in
+`gadget_api_state.json`, excluded from Git; API keys are not copied into that file.
+
+### Timing, actions and limits
+
+- Checks run only for a connected printer with fresh MQTT state reporting `RUNNING`.
+  They stop during preparation, pause, completion, and disconnected/stale state.
+- Each inspection is followed by a **40-second** delay by default. A larger
+  `NextProcessIntervalSec.Minimum` or `Retry-After` from the API lengthens the wait.
+  The optional faster-inspection hint does not shorten your chosen interval.
+- Either `WarningSuggested` or `PauseSuggested` triggers the existing Pause and
+  urgent-reminder flow, matching the configured policy to pause on a detected
+  possible issue. Quality scores alone do not trigger a pause. False positives
+  are possible. A delayed result for a previous print cannot pause the current job.
+- Urgent reminders remain **every 60 seconds**, independently of the inspection
+  interval. Acknowledge with the button to stop that incident's reminders and
+  pause retries; acknowledgment never resumes printing. Repeated positive API
+  flags do not reopen an acknowledged incident. A new incident can open after
+  both flags clear and a later result raises either flag again.
+- While direct mode is enabled, Gadget webhook events do not create additional
+  pause/reminder loops. Existing pending incidents remain acknowledgeable. Other
+  selected OctoEverywhere alerts (intervention, bed cooled, connection test) still
+  work if `octoeverywhere_notifications` is enabled, subject to its plan limits.
+  You may disable that option and keep direct monitoring enabled.
+- Camera/API failures generate a monitoring-unavailable notice (at most once per
+  ten minutes) and are visible in `/status`. They are not presented as a healthy
+  inspection. Telegram cannot override muted chat or iPhone Focus settings.
+- Account errors and exhausted free allowance stop requests, including after a
+  bot restart. Fix the issue or wait for your actual billing allowance to renew,
+  then send `/gadgetretry`. This does not reset your provider quota or enable paid
+  usage. Expired/canceled contexts are not automatically recreated for the same
+  print; after resolving the issue, an explicit retry or a new print is required.
+- Network failures wait until the next scheduled check; processing may then use
+  the provider's returned fallback URL for the same context. It never immediately
+  replays an uncertain inspection or switches URLs to evade account/usage limits.
+
+As of December 2, 2026, the separate Gadget API allowance is **90,000 inspections
+per monthly billing period**. At one check per 40 seconds this is approximately
+**1,000 printer-hours**, with usage shared across all tools/printers on the account.
+Actual polling may be slower due to camera/network latency or the server minimum.
+The bot does not change account billing settings: leave **Free Usage Only** enabled
+to stop at the allowance instead of permitting paid overage. See the current
+[API allowance and billing terms](https://docs.octoeverywhere.com/ai-failure-detection-apis/overview/),
+[API workflow](https://docs.octoeverywhere.com/ai-failure-detection-apis/developer-docs/overview/),
+and [inspection timing and suggestions](https://docs.octoeverywhere.com/ai-failure-detection-apis/process/).
+
 ## OctoEverywhere alerts and automatic pause (v2.0.28)
 
 From v2.0.23, `/status` also shows the **last Gadget alert received by the bot**:
@@ -402,7 +477,8 @@ Events depend on the printer and OctoEverywhere plugin reporting them.
 
 ### Gadget automatic pause and urgent reminders
 
-With `octoeverywhere_notifications` enabled, v2.0.28 automatically requests **Pause**
+When direct API mode is off and `octoeverywhere_notifications` is enabled, the
+webhook integration automatically requests **Pause**
 when a Gadget warning reaches the bot for the matched, actively printing job.
 This is triggered by a **possible failure warning**, so false positives can pause a print.
 OctoEverywhere's own Smart Pause is a separate setting; an event 7 warning alone

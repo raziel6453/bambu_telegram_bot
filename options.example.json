@@ -8,6 +8,9 @@
   "bambu_password": "",
   "spoolman_url": "",
   "octoeverywhere_notifications": false,
+  "gadget_api_enabled": false,
+  "gadget_api_key": "",
+  "gadget_interval_seconds": 40,
   "low_stock_threshold": 100,
   "language": "he"
 }
