@@ -66,7 +66,12 @@ class SpoolWizard:
         elif step == "color":
             title = self.tr("Choose a color, or type a hex color such as #12ABEF.",
                             "בחר צבע, או הקלד קוד צבע כגון #12ABEF.")
-            choices = [(c[1] if self.he else c[0], c[2]) for c in COLORS]
+            page = max(0, min(state.get("color_page", 0), (len(COLORS) - 1) // 6))
+            choices = [(c[1] if self.he else c[0], c[2]) for c in COLORS[page * 6:(page + 1) * 6]]
+            if page > 0:
+                choices.append((self.tr("◀ Previous colors", "◀ צבעים קודמים"), "page_0"))
+            if (page + 1) * 6 < len(COLORS):
+                choices.append((self.tr("More colors ▶", "צבעים נוספים ▶"), "page_1"))
         elif step == "weight":
             title = self.tr("Choose weight or type grams (e.g. 750). Filament only, excluding the empty spool.",
                             "בחר משקל או הקלד גרמים (למשל 750). חוט בלבד, ללא משקל הספול הריק.")
@@ -97,6 +102,10 @@ class SpoolWizard:
                                                                "התחל מחדש עם /addspool."))
                 return
             self.bot.answer_callback_query(call.id)
+            try:
+                self.bot.edit_message_reply_markup(call.message.chat.id, call.message.message_id, reply_markup=None)
+            except Exception:
+                pass
             self.advance(call.message.chat.id, key, state, parts[3])
 
     def text(self, message):
@@ -130,6 +139,10 @@ class SpoolWizard:
         if step == "material" and value in MATERIALS:
             state.update(material=value, step="color")
         elif step == "color":
+            if value in ("page_0", "page_1"):
+                state["color_page"] = int(value[-1])
+                self.show(chat, state)
+                return
             color = value.lstrip("#").upper()
             if not re.fullmatch(r"[0-9A-F]{6}", color):
                 self.bot.send_message(chat, self.tr("Choose a color or enter six hex digits, e.g. #12ABEF.",

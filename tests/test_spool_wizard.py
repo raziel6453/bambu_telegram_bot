@@ -145,6 +145,20 @@ class SpoolWizardTest(unittest.TestCase):
         self.click(self.button("save"))
         self.assertIn("נוסף למלאי", self.bot.send_message.call_args.args[1])
 
+    def test_colors_are_paged_and_previous_buttons_are_removed(self):
+        self.message.message_id = 55
+        self.wizard.start(self.message)
+        self.click(self.button("PLA"))
+        first = self.bot.send_message.call_args.kwargs["reply_markup"].buttons
+        self.assertEqual(len(first), 8)  # Six colors, next page, cancel.
+        self.click(self.button("page_1"))
+        self.click(self.button("8B4513"))
+        state = self.wizard.sessions[("123", 9)]
+        self.assertEqual(state["color"], "8B4513")
+        self.assertEqual(state["step"], "weight")
+        self.bot.edit_message_reply_markup.assert_called_with(123, 55, reply_markup=None)
+        self.post.assert_not_called()
+
     def test_disabled_spoolman_and_other_commands(self):
         self.wizard.enabled = False
         self.wizard.start(self.message)

@@ -7,6 +7,7 @@ Clean rewrite. Supports A1/P1/X1 via local or cloud MQTT.
 import os, sys, json, html, ssl, threading, logging, requests, yaml, time, math, re
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
+from copy import copy
 from spool_wizard import SpoolWizard
 from spool_display import slot_keyboard, spool_description, split_messages
 from inventory_share import start_inventory_share
@@ -15,6 +16,7 @@ from pause_reason import PauseReason
 from octoeverywhere_notifications import start_notifications, notification_text
 from gadget_guard import GadgetGuard, urgent_text
 from gadget_api import GadgetAPI
+from telegram_menu import command_entries, menu_view
 
 _pause_reason = PauseReason()
 
@@ -23,7 +25,7 @@ _octo_notifications = None
 _gadget_guard = None
 _gadget_api = None
 
-VERSION = "2.0.30"
+VERSION = "2.0.31"
 
 # ── Dependencies ──────────────────────────────────────────────────────────────
 try:
@@ -123,26 +125,8 @@ log.info(f"Language: {LANGUAGE}")
 bot = telebot.TeleBot(TELEGRAM_TOKEN)
 
 def setup_bot_commands():
-    cmds = [
-        telebot.types.BotCommand("status", "Current status + camera snapshot"),
-        telebot.types.BotCommand("printerinfo", "Printer firmware and AMS diagnostics"),
-        telebot.types.BotCommand("ams", "AMS slot status"),
-        telebot.types.BotCommand("history", "Last 10 completed prints"),
-        telebot.types.BotCommand("cam", "Live camera snapshot"),
-        telebot.types.BotCommand("octo", "Set up OctoEverywhere alerts"),
-        telebot.types.BotCommand("gadgetretry", "Retry Gadget after fixing camera/account/quota"),
-        telebot.types.BotCommand("pause", "Pause current print"),
-        telebot.types.BotCommand("resume", "Resume paused print"),
-        telebot.types.BotCommand("cancel", "Cancel print (asks confirmation)"),
-        telebot.types.BotCommand("spools", "List Spoolman inventory"),
-        telebot.types.BotCommand("addspool", "Add spool: material, color, weight"),
-        telebot.types.BotCommand("map", "Map slot to existing spool"),
-        telebot.types.BotCommand("set", "Create new spool and map slot"),
-        telebot.types.BotCommand("update", "Update spool remaining weight"),
-        telebot.types.BotCommand("light", "Toggle printer lamp"),
-        telebot.types.BotCommand("debug", "Raw MQTT data"),
-        telebot.types.BotCommand("help", "Show this menu"),
-    ]
+    cmds = [telebot.types.BotCommand(name, description)
+            for name, description in command_entries(LANGUAGE)]
     try:
         bot.set_my_commands(cmds)
         log.info("Registered Telegram bot commands menu.")
@@ -238,6 +222,7 @@ STRINGS = {
         "ctrl_not_printing": "❌ אין הדפסה פעילה כעת.",
         "help": (
             "🖨️ <b>BambuBuddy — פקודות:</b>\n\n"
+            "/menu — תפריט ראשי\n\n"
             "📊 <b>סטטוס</b>\n"
             "/status — סטטוס נוכחי + תמונה\n"
             "/ams — מצב מגשי AMS\n"
@@ -346,6 +331,7 @@ STRINGS = {
         "ctrl_not_printing": "❌ No print is currently active.",
         "help": (
             "🖨️ <b>BambuBuddy — Commands:</b>\n\n"
+            "/menu — Main menu\n\n"
             "📊 <b>Status</b>\n"
             "/status — Current status + camera snapshot\n"
             "/ams — AMS slot status\n"
@@ -1505,11 +1491,78 @@ _spool_wizard = SpoolWizard(bot, telebot.types, TELEGRAM_CHAT_ID, LANGUAGE,
 _spool_wizard.register()
 
 
-@bot.message_handler(commands=["start", "help"])
+def _clear_menu_inputs(message):
+    _clear_mapping(message)
+    with _spool_wizard.lock:
+        _spool_wizard.sessions.pop(_mapping_key(message), None)
+    bot.clear_step_handler_by_chat_id(message.chat.id)
+
+
+def _show_menu(message, page="main", edit=False):
+    with _lock:
+        gcode = _state.get("gcode_state", "")
+    title, keyboard = menu_view(telebot.types, LANGUAGE, page, gcode)
+    if edit:
+        try:
+            bot.edit_message_text(title, message.chat.id, message.message_id,
+                                  reply_markup=keyboard, parse_mode=None)
+            return
+        except Exception as error:
+            if "message is not modified" in str(error).lower():
+                return
+    bot.send_message(message.chat.id, title, reply_markup=keyboard, parse_mode=None)
+
+
+@bot.message_handler(commands=["start", "help", "menu"])
 def cmd_help(message):
     if not chat_ok(message):
         return
+    _clear_menu_inputs(message)
+    _show_menu(message)
+
+
+@bot.message_handler(commands=["commands"])
+def cmd_commands(message):
+    if not chat_ok(message):
+        return
     bot.reply_to(message, t("help"), parse_mode="HTML")
+
+
+@bot.callback_query_handler(func=lambda call: call.data.startswith("menu:"))
+def cb_menu(call):
+    if not call.message or not chat_ok(call.message):
+        return
+    bot.answer_callback_query(call.id)
+    # The original message is from the bot; flows must belong to the clicking user.
+    message = copy(call.message)
+    message.from_user = call.from_user
+    parts = call.data.split(":")
+    if len(parts) != 3:
+        return
+    _, kind, value = parts
+    if kind == "page":
+        _clear_menu_inputs(message)
+        _show_menu(message, value, edit=True)
+        return
+    actions = {
+        "status": cmd_status, "cam": cmd_cam, "ams": cmd_ams, "map": cmd_map,
+        "spools": cmd_spools, "addspool": _spool_wizard.start, "update": cmd_update,
+        "pause": cmd_pause, "resume": cmd_resume, "cancel": cmd_cancel, "light": cmd_light,
+        "history": cmd_history, "printerinfo": cmd_printerinfo, "debug": cmd_debug,
+        "commands": cmd_commands, "gadgetretry": cmd_gadget_retry, "octo": cmd_octo,
+    }
+    if kind != "action":
+        return
+    if value == "gadget":
+        bot.send_message(message.chat.id, _gadget_status_text(), parse_mode=None)
+        return
+    if value not in actions:
+        return
+    if value in ("map", "addspool", "update", "cancel"):
+        _clear_menu_inputs(message)
+    message.text = "/" + value
+    actions[value](message)
+
 
 
 def _gadget_status_text():
@@ -1726,6 +1779,8 @@ def _show_mapping_choices(message, slot, user_id, page=0, edit=False):
             "▶", callback_data=f"map_{slot}_{page + 1}"))
     if navigation:
         markup.row(*navigation)
+    markup.row(telebot.types.InlineKeyboardButton(
+        "↩️ AMS", callback_data="menu:page:ams"))
     texts = list(split_messages("\n\n".join(descriptions)))
     with _mapping_lock:
         key = _mapping_key(message, user_id)
@@ -1907,8 +1962,8 @@ def cmd_cancel(message):
             return
     markup = telebot.types.InlineKeyboardMarkup()
     markup.add(
-        telebot.types.InlineKeyboardButton("✅ Yes, cancel", callback_data="cancel_yes"),
-        telebot.types.InlineKeyboardButton("❌ No, keep going", callback_data="cancel_no"),
+        telebot.types.InlineKeyboardButton("✅ כן, בטל הדפסה" if LANGUAGE == "he" else "✅ Yes, cancel", callback_data="cancel_yes"),
+        telebot.types.InlineKeyboardButton("❌ לא לבטל" if LANGUAGE == "he" else "❌ Keep printing", callback_data="cancel_no"),
     )
     bot.reply_to(message, t("ctrl_cancel_ask"), reply_markup=markup)
 
@@ -2033,44 +2088,81 @@ def cmd_set(message):
 def cmd_update(message):
     if not chat_ok(message):
         return
+    _clear_menu_inputs(message)
+    _show_weight_choices(message)
+
+
+def _show_weight_choices(message, page=0, edit=False):
     if not SPOOLMAN_URL:
         bot.reply_to(message, t("spoolman_no_url"))
         return
-        
     spools = _spoolman_get("/api/v1/spool")
-    if not spools:
-        bot.reply_to(message, "❌ Cannot reach Spoolman or no spools found.")
+    if spools is None:
+        bot.reply_to(message, "❌ Cannot reach Spoolman.")
         return
-
+    available = sorted((s for s in spools if not s.get("archived")), key=lambda s: s["id"])
+    if not available:
+        bot.reply_to(message, t("spools_empty"))
+        return
+    page_size = 6
+    pages = (len(available) + page_size - 1) // page_size
+    page = max(0, min(page, pages - 1))
     markup = telebot.types.InlineKeyboardMarkup(row_width=1)
-    btns = []
-    
-    # Take up to 80 spools to avoid telegram limits
-    for s in spools[:80]:
-        rem_w = s.get("remaining_weight")
-        rem = round(rem_w) if rem_w is not None else 0
-        fil = s.get("filament", {})
-        color_hex = fil.get("color_hex", "")
-        emoji = color_to_emoji(color_hex)
-        brand = (fil.get("vendor") or {}).get("name", "Unknown")
-        mat = fil.get("material", "Unknown")
-        name = fil.get("name", "")
-        
-        label = f"#{s.get('id')} {emoji} {brand} {mat} {name} ({rem}g)"
-        if len(label) > 60:
-            label = label[:57] + "..."
-            
-        btns.append(telebot.types.InlineKeyboardButton(label, callback_data=f"update_{s.get('id')}"))
+    descriptions = [t("ask_update_spool"), f"{page + 1}/{pages}"]
+    for spool in available[page * page_size:(page + 1) * page_size]:
+        emoji = color_to_emoji((spool.get("filament") or {}).get("color_hex") or "")
+        descriptions.append(spool_description(spool, emoji))
+        weight = spool.get("remaining_weight")
+        grams = f"{weight:g}" if weight is not None else "?"
+        markup.add(telebot.types.InlineKeyboardButton(
+            f"#{spool['id']} · {emoji} {grams} g", callback_data=f"update_{spool['id']}"))
+    navigation = []
+    if page > 0:
+        navigation.append(telebot.types.InlineKeyboardButton(
+            "◀️ הקודם" if LANGUAGE == "he" else "◀️ Previous", callback_data=f"weightpage:{page - 1}"))
+    if page + 1 < pages:
+        navigation.append(telebot.types.InlineKeyboardButton(
+            "הבא ▶️" if LANGUAGE == "he" else "Next ▶️", callback_data=f"weightpage:{page + 1}"))
+    if navigation:
+        markup.row(*navigation)
+    markup.row(telebot.types.InlineKeyboardButton(
+        "↩️ חזרה לגלילים" if LANGUAGE == "he" else "↩️ Back to spools", callback_data="menu:page:spools"))
+    texts = list(split_messages("\n\n".join(descriptions)))
+    for text in texts[:-1]:
+        bot.send_message(message.chat.id, text, parse_mode=None)
+    if edit:
+        try:
+            bot.edit_message_text(texts[-1], message.chat.id, message.message_id,
+                                  reply_markup=markup, parse_mode=None)
+            return
+        except Exception as error:
+            if "message is not modified" in str(error).lower():
+                return
+    bot.send_message(message.chat.id, texts[-1], reply_markup=markup, parse_mode=None)
 
-    markup.add(*btns)
-    bot.send_message(message.chat.id, t("ask_update_spool"), parse_mode="HTML", reply_markup=markup)
+
+@bot.callback_query_handler(func=lambda call: call.data.startswith("weightpage:"))
+def cb_weight_page(call):
+    if not call.message or not chat_ok(call.message):
+        return
+    bot.answer_callback_query(call.id)
+    try:
+        page = int(call.data.split(":")[1])
+    except (ValueError, IndexError):
+        return
+    message = copy(call.message)
+    message.from_user = call.from_user
+    _clear_menu_inputs(message)
+    _show_weight_choices(call.message, page, edit=True)
 
 
 @bot.callback_query_handler(func=lambda call: call.data.startswith("create_spool_"))
 def cb_create_spool(call):
     if not chat_ok(call.message):
         return
-    _clear_mapping(call.message, call.from_user.id)
+    message = copy(call.message)
+    message.from_user = call.from_user
+    _clear_menu_inputs(message)
     slot = call.data.split("_")[2]
     
     ams_info = _ams_state.get(str(slot), {})
@@ -2088,6 +2180,9 @@ def cb_create_spool(call):
     bot.answer_callback_query(call.id)
 
 def process_spool_create_weight(message, slot, brand, material, color):
+    if message.text and message.text.strip() and message.text.split()[0].split("@")[0].lower() in ("/menu", "/start", "/help"):
+        cmd_help(message)
+        return
     if message.text and message.text.strip().lower() == "/cancel":
         bot.reply_to(message, t("update_cancel"))
         return
@@ -2134,7 +2229,9 @@ def process_spool_create_weight(message, slot, brand, material, color):
 def cb_update(call):
     if not chat_ok(call.message):
         return
-    _clear_mapping(call.message, call.from_user.id)
+    message = copy(call.message)
+    message.from_user = call.from_user
+    _clear_menu_inputs(message)
     spool_id = int(call.data.split("_")[1])
     
     try:
@@ -2148,6 +2245,9 @@ def cb_update(call):
 
 
 def process_spool_update_weight(message, spool_id):
+    if message.text and message.text.strip() and message.text.split()[0].split("@")[0].lower() in ("/menu", "/start", "/help"):
+        cmd_help(message)
+        return
     if message.text and message.text.strip().lower() == "/cancel":
         bot.reply_to(message, t("update_cancel"))
         return

@@ -16,6 +16,7 @@ COPY inventory_share.py /app/inventory_share.py
 COPY octoeverywhere_notifications.py /app/octoeverywhere_notifications.py
 COPY gadget_guard.py /app/gadget_guard.py
 COPY gadget_api.py /app/gadget_api.py
+COPY telegram_menu.py /app/telegram_menu.py
 COPY run.sh /app/run.sh
 RUN chmod a+x /app/run.sh
 

@@ -102,6 +102,27 @@ updates through the configuration version.
 
 ## 🤖 Bot Commands
 
+### Compact Telegram menu (v2.0.31)
+
+Send `/menu` (also `/start` or `/help`) to open six main buttons: **Status**,
+**Camera**, **AMS**, **Spools**, **Print controls**, and **More**. Navigation edits
+one menu message and each submenu has a Back button.
+
+- **AMS:** slot status and spool mapping, keeping the AMS Lite arrangement `1 3 / 2 4`.
+- **Spools:** inventory, add a spool, and update weight. Weight selection shows six
+  spools per page with full names in the message; empty spools remain selectable.
+  There is no longer an 80-spool cutoff. Adding a spool shows six colors per page
+  and still accepts a custom hex color. Used wizard button keyboards are removed.
+- **Print controls:** Pause while running, Resume while paused, light control, and
+  Cancel print with the existing confirmation step.
+- **More:** history, Gadget status/retry/webhook setup, diagnostics and all commands.
+
+Telegram's command picker now contains only `/menu`, `/status`, `/cam`, `/ams`,
+and `/spools`, localized to the configured language. All previous typed commands
+still work; `/commands` shows the full command reference. Opening a menu abandons
+pending mapping/creation/weight input so a later number cannot complete an old
+prompt accidentally. Mapping still accepts a spool ID typed as a number.
+
 ### 📊 Status
 | Command | Description |
 |---------|-------------|
@@ -137,7 +158,8 @@ updates through the configuration version.
 | `/debug` | Show raw MQTT payload and internal state for troubleshooting |
 | `/octo` | Set up selected OctoEverywhere alerts in your authorized private chat |
 | `/gadgetretry` | Retry direct Gadget inspections after fixing account/quota/context issues |
-| `/help` | Show all commands |
+| `/menu`, `/start`, `/help` | Open the compact main menu |
+| `/commands` | Show all commands |
 
 ---
 
