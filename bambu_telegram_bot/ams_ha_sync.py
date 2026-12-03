@@ -58,6 +58,14 @@ class AMSHASync:
             self.connected = True
             self.configs.clear()
         client.subscribe(self.prefix + "/+/set", qos=1)
+        client.publish(f"homeassistant/sensor/bambubuddy_{self.prefix.split('/')[1]}/ams_result/config",
+                       json.dumps({"name": "AMS assignment result",
+                                   "unique_id": self.prefix.replace("/", "_") + "_result",
+                                   "state_topic": self.prefix + "/result",
+                                   "value_template": "{{ 'OK' if value_json.ok else 'Rejected' }}",
+                                   "json_attributes_topic": self.prefix + "/result",
+                                   "availability_topic": self.prefix + "/availability",
+                                   "icon": "mdi:information-outline"}), qos=1, retain=True)
         client.publish(self.prefix + "/availability", "online", qos=1, retain=True)
         self.publish_state()
 
@@ -113,7 +121,7 @@ class AMSHASync:
             self.publish_state()
             client.publish(self.prefix + "/result", json.dumps({
                 "slot": slot, "spool_id": int(raw), "ok": not error, "error": error,
-            }), qos=1, retain=False)
+            }), qos=1, retain=True)
             if error:
                 log.warning("AMS HA assignment rejected: %s", error)
         except Exception:
