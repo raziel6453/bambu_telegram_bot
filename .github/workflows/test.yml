@@ -16,6 +16,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+      - run: pip install -r bambu_telegram_bot/requirements.txt
       - run: python -m compileall -q bambu_telegram_bot tests
       - run: python -m unittest discover -s tests -v
   integration:
@@ -29,11 +30,15 @@ jobs:
         with:
           python-version: '3.11'
       - run: sudo apt-get update && sudo apt-get install -y mosquitto
-      - run: sudo systemctl stop mosquitto || true
+      # Ubuntu confines /usr/sbin/mosquitto with AppArmor, which blocks the test
+      # brokers' temp-directory config. An unconfined copy runs as the runner user.
+      - run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          cp /usr/sbin/mosquitto "$RUNNER_TEMP/bin/mosquitto"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       - run: pip install -r bambu_telegram_bot/requirements.txt pip-audit
       - run: pip-audit -r bambu_telegram_bot/requirements.txt
-      # sudo: the test brokers read throwaway certificates from a temp directory
-      - run: sudo "$(which python)" -m unittest discover -s tests/integration -v
+      - run: python -m unittest discover -s tests/integration -v
   image:
     runs-on: ubuntu-latest
     steps:
