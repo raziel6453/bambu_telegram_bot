@@ -17,6 +17,7 @@ from octoeverywhere_notifications import start_notifications, notification_text
 from gadget_guard import GadgetGuard, urgent_text
 from gadget_api import GadgetAPI
 from telegram_menu import command_entries, menu_view
+from ams_ha_sync import AMSHASync
 
 _pause_reason = PauseReason()
 
@@ -24,6 +25,7 @@ _diagnostics = PrinterDiagnostics()
 _octo_notifications = None
 _gadget_guard = None
 _gadget_api = None
+_ams_ha_sync = None
 
 VERSION = "2.0.31"
 
@@ -481,7 +483,13 @@ def load_mapping():
 
 
 def save_mapping(m):
-    _save_json(SPOOLMAN_MAPPING_FILE, m)
+    # All writers use _save_spool_mapping; atomic replacement avoids partial reads.
+    tmp = SPOOLMAN_MAPPING_FILE + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(m, f)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, SPOOLMAN_MAPPING_FILE)
 
 
 # ── HA Integration ────────────────────────────────────────────────────────────
@@ -1424,18 +1432,45 @@ def _clear_mapping(message, user_id=None):
 
 
 def _save_spool_mapping(slot, spool_id):
-    if not 1 <= slot <= 4 or spool_id <= 0:
+    if type(slot) is not int or type(spool_id) is not int or not 1 <= slot <= 4 or spool_id < 0:
         return t("spoolman_usage")
-    spools = _spoolman_get("/api/v1/spool")
-    if spools is None:
-        return t("map_unreachable")
-    spool = next((s for s in spools if s.get("id") == spool_id), None)
-    if not spool or spool.get("archived") or (spool.get("remaining_weight") or 0) <= 0:
-        return t("map_invalid_spool")
-    with _mapping_lock:
-        mapping = load_mapping()
-        mapping[str(slot - 1)] = spool_id
-        save_mapping(mapping)
+    if spool_id:
+        spools = _spoolman_get("/api/v1/spool")
+        if not isinstance(spools, list):
+            return t("map_unreachable")
+        spool = next((s for s in spools if s.get("id") == spool_id), None)
+        if not spool or spool.get("archived") or (spool.get("remaining_weight") or 0) <= 0:
+            return t("map_invalid_spool")
+    # Printer reports and print-finish accounting hold _lock, including deductions.
+    # Never change the mapping while a job is active or its state is unknown.
+    with _lock, _mapping_lock:
+        if (_state.get("printing") or _state.get("gcode_state") not in ("IDLE", "FINISH", "FAILED")
+                or not _state.get("_live_gcode")):
+            return ("לא ניתן לשנות שיוך בזמן הדפסה או כשמצב המדפסת אינו ידוע."
+                    if LANGUAGE == "he" else "Cannot change mapping while printing or printer state is unknown.")
+        try:
+            # A corrupt existing file must not be silently replaced with an empty map.
+            if os.path.exists(SPOOLMAN_MAPPING_FILE):
+                with open(SPOOLMAN_MAPPING_FILE) as f:
+                    mapping = json.load(f)
+                if not isinstance(mapping, dict):
+                    raise ValueError("Invalid mapping file")
+            else:
+                mapping = {}
+            key = str(slot - 1)
+            if spool_id and any(k != key and str(v) == str(spool_id) for k, v in mapping.items()):
+                return ("הספול כבר משויך לסלוט אחר." if LANGUAGE == "he"
+                        else "This spool is already assigned to another slot. Unassign it first.")
+            if spool_id:
+                mapping[key] = spool_id
+            else:
+                mapping.pop(key, None)
+            save_mapping(mapping)
+        except (OSError, ValueError):
+            log.exception("Could not persist spool mapping")
+            return ("שמירת השיוך נכשלה." if LANGUAGE == "he" else "Could not save spool mapping.")
+    if _ams_ha_sync:
+        _ams_ha_sync.publish_state()
     return None
 
 
@@ -2024,7 +2059,9 @@ def cmd_map(message):
             return
         sid = int(parts[2])
         error = _save_spool_mapping(slot, sid)
-        bot.reply_to(message, error or t("spoolman_mapped", sid=sid, slot=slot))
+        success = t("spoolman_mapped", sid=sid, slot=slot) if sid else (
+            f"השיוך לסלוט {slot} הוסר." if LANGUAGE == "he" else f"Slot {slot} unassigned.")
+        bot.reply_to(message, error or success)
     except (ValueError, IndexError):
         bot.reply_to(message, t("spoolman_usage"))
 
@@ -2071,9 +2108,10 @@ def cmd_set(message):
             return
 
         spool_id = result["id"]
-        mapping  = load_mapping()
-        mapping[str(slot - 1)] = spool_id
-        save_mapping(mapping)
+        error = _save_spool_mapping(slot, spool_id)
+        if error:
+            bot.reply_to(message, f"Spool #{spool_id}: {error}")
+            return
         log.info(f"Created Spoolman spool {spool_id} ({brand} {material}) → slot {slot - 1}")
         bot.reply_to(message, t("set_ok", slot=slot))
 
@@ -2215,9 +2253,10 @@ def process_spool_create_weight(message, slot, brand, material, color):
             return
 
         spool_id = result["id"]
-        mapping  = load_mapping()
-        mapping[str(slot)] = spool_id
-        save_mapping(mapping)
+        error = _save_spool_mapping(int(slot) + 1, spool_id)
+        if error:
+            bot.reply_to(message, f"Spool #{spool_id}: {error}")
+            return
         
         bot.reply_to(message, t("create_success", slot=int(slot)+1, sid=spool_id))
     except ValueError:
@@ -2416,7 +2455,17 @@ def main():
         options.get("inventory_share_token", "").strip(),
     )
 
-    global _octo_notifications, _gadget_guard, _gadget_api
+    global _octo_notifications, _gadget_guard, _gadget_api, _ams_ha_sync
+    if options.get("ams_mqtt_host"):
+        try:
+            if not SPOOLMAN_URL or not PRINTER_SERIAL or not options.get("ams_mqtt_username") or not options.get("ams_mqtt_password"):
+                raise ValueError("Spoolman, printer serial and private MQTT credentials are required")
+            _ams_ha_sync = AMSHASync(mqtt, options, PRINTER_SERIAL, load_mapping,
+                                     _save_spool_mapping, lambda: _spoolman_get("/api/v1/spool"))
+            _ams_ha_sync.start()
+        except Exception:
+            _ams_ha_sync = None
+            log.exception("Optional AMS HA sync could not start")
     direct_enabled = options.get("gadget_api_enabled", False)
     if options.get("octoeverywhere_notifications", False) or direct_enabled:
         try:
@@ -2477,6 +2526,8 @@ def main():
         tg_send(t("disconnected"))
         log.info("Stopped by user.")
     finally:
+        if _ams_ha_sync:
+            _ams_ha_sync.close()
         share_stop.set()
         if _octo_notifications:
             _octo_notifications.close()
