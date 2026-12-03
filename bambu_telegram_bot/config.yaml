@@ -15,6 +15,7 @@ ports_description:
   8765/tcp: "OctoEverywhere LAN webhooks (optional; same-host add-ons use internal DNS)"
 map:
   - config:rw
+  - ssl:ro
 options:
   printer_ip: "192.168.1.50"
   printer_serial: "01P00A123456789"
@@ -28,6 +29,9 @@ options:
   ams_mqtt_port: 1883
   ams_mqtt_username: ""
   ams_mqtt_password: ""
+  ams_mqtt_tls: false
+  ams_mqtt_allow_local_plaintext: false
+  ams_mqtt_ca_file: ""
   inventory_share_url: ""
   inventory_share_token: ""
   octoeverywhere_notifications: false
@@ -52,6 +56,9 @@ schema:
   ams_mqtt_port: port?
   ams_mqtt_username: str?
   ams_mqtt_password: password?
+  ams_mqtt_tls: bool?
+  ams_mqtt_allow_local_plaintext: bool?
+  ams_mqtt_ca_file: str?
   inventory_share_url: str?
   inventory_share_token: password?
   octoeverywhere_notifications: bool?
