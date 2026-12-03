@@ -28,7 +28,7 @@ _gadget_guard = None
 _gadget_api = None
 _ams_ha_sync = None
 
-VERSION = "2.1.0"
+VERSION = "2.1.1"
 
 # ── Dependencies ──────────────────────────────────────────────────────────────
 try:
@@ -167,9 +167,10 @@ STRINGS = {
         "status_idle":       "💤 המדפסת במצב המתנה.\n{light}",
         "external_spool":    "סליל חיצוני",
         "ams_title":         "📦 <b>סטטוס AMS:</b>\n",
-        "ams_slot_spoolman": "סלוט {slot}: {emoji} {brand} {material} {filname} {color_name} — {grams}g (Spoolman)\n",
+        "ams_slot_spoolman": "סלוט {slot}: <b>#{sid}</b> {emoji} {brand} {material} {filname} {color_name} — {grams}g (Spoolman)\n",
         "ams_slot_native":   "סלוט {slot}: {emoji} {ftype} ({brand}) {color_name} — {grams}g\n",
         "ams_slot_empty":    "סלוט {slot}: ❌ ריק\n",
+        "ams_slot_unknown":  "סלוט {slot}: <b>#{sid}</b> (אין פרטים מ-Spoolman)\n",
         "ams_no_data":       "❌ אין נתוני AMS עדיין.\nשלח /debug לבדוק חיבור MQTT.",
         "ask_spool_id":      "👇 שיוך לסלוט AMS {slot}: בחר כפתור או שלח את מספר הספול (למשל 10).\nאפשר לפתוח /spools להצגת המלאי, או /cancel לביטול השיוך.",
         "ask_slot_to_map":   "👇 בחר את מספר הסלוט כפי שמסומן ב־AMS (1–4):",
@@ -281,9 +282,10 @@ STRINGS = {
         "status_idle":       "💤 Printer is idle.\n{light}",
         "external_spool":    "External Spool",
         "ams_title":         "📦 <b>AMS Status:</b>\n",
-        "ams_slot_spoolman": "Slot {slot}: {emoji} {brand} {material} {filname} {color_name} — {grams}g (Spoolman)\n",
+        "ams_slot_spoolman": "Slot {slot}: <b>#{sid}</b> {emoji} {brand} {material} {filname} {color_name} — {grams}g (Spoolman)\n",
         "ams_slot_native":   "Slot {slot}: {emoji} {ftype} ({brand}) {color_name} — {grams}g\n",
         "ams_slot_empty":    "Slot {slot}: ❌ Empty\n",
+        "ams_slot_unknown":  "Slot {slot}: <b>#{sid}</b> (no details from Spoolman)\n",
         "ams_no_data":       "❌ No AMS data yet.\nSend /debug to check MQTT connection.",
         "ask_spool_id":      "👇 Map AMS slot {slot}: choose a button or send the spool ID (e.g. 10).\nUse /spools to see the inventory, or /cancel to cancel mapping.",
         "ask_slot_to_map":   "👇 Choose the slot number marked on your AMS (1–4):",
@@ -1812,10 +1814,13 @@ def cmd_ams(message):
                     filname = fil.get("name", "")
                     rem_w = data.get("remaining_weight")
                     grams = round(rem_w) if rem_w is not None else 0
-                    res  += t("ams_slot_spoolman", slot=slot_num, emoji=emoji,
-                              brand=brand, material=mat, filname=filname, color_name=color_str, grams=grams)
+                    e = lambda v: html.escape(str(v or ""))  # /ams is sent as HTML
+                    res  += t("ams_slot_spoolman", slot=slot_num, sid=e(mapping[sid]), emoji=emoji,
+                              brand=e(brand), material=e(mat), filname=e(filname),
+                              color_name=e(color_str), grams=grams)
                 else:
-                    res += t("ams_slot_empty", slot=slot_num)
+                    # Still assigned: show the number even when Spoolman is unreachable.
+                    res += t("ams_slot_unknown", slot=slot_num, sid=html.escape(str(mapping[sid])))
 
             elif sid in _ams_state:
                 # Show native MQTT data
