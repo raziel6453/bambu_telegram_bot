@@ -1,4 +1,4 @@
-name: Offline tests
+name: Tests
 on:
   push:
     branches: [main, feature/ams-ha-sync]
@@ -7,12 +7,38 @@ on:
 permissions:
   contents: read
 jobs:
-  tests:
+  unit:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
       - run: python -m compileall -q bambu_telegram_bot tests
       - run: python -m unittest discover -s tests -v
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: sudo apt-get update && sudo apt-get install -y mosquitto
+      - run: sudo systemctl stop mosquitto || true
+      - run: pip install -r bambu_telegram_bot/requirements.txt pip-audit
+      - run: pip-audit -r bambu_telegram_bot/requirements.txt
+      # sudo: the test brokers read throwaway certificates from a temp directory
+      - run: sudo "$(which python)" -m unittest discover -s tests/integration -v
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: docker build -t bambubuddy-test bambu_telegram_bot
+      - run: docker run --rm bambubuddy-test python -c "import ams_ha_sync, mapping_store, ssl, paho.mqtt.client"
