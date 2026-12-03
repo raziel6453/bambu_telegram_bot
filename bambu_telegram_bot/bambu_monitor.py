@@ -17,7 +17,7 @@ from octoeverywhere_notifications import start_notifications, notification_text
 from gadget_guard import GadgetGuard, urgent_text
 from gadget_api import GadgetAPI
 from telegram_menu import command_entries, menu_view
-from ams_ha_sync import AMSHASync
+from ams_ha_sync import AMSHASync, bridge_id
 
 _pause_reason = PauseReason()
 
@@ -484,12 +484,17 @@ def load_mapping():
 
 def save_mapping(m):
     # All writers use _save_spool_mapping; atomic replacement avoids partial reads.
-    tmp = SPOOLMAN_MAPPING_FILE + ".tmp"
-    with open(tmp, "w") as f:
-        json.dump(m, f)
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(tmp, SPOOLMAN_MAPPING_FILE)
+    import tempfile
+    fd, tmp = tempfile.mkstemp(prefix=".spoolmap-", dir=os.path.dirname(os.path.abspath(SPOOLMAN_MAPPING_FILE)))
+    try:
+        with os.fdopen(fd, "w") as f:
+            json.dump(m, f)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, SPOOLMAN_MAPPING_FILE)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
 
 
 # ── HA Integration ────────────────────────────────────────────────────────────
@@ -1260,6 +1265,7 @@ def on_message(client, userdata, msg):
         _state["_last_print_report"] = time.monotonic()
         if "gcode_state" in print_data:
             _state["_live_gcode"] = True
+            _state["_last_gcode_report"] = time.monotonic()
         _state["_raw_print"] = print_data
         # MQTT reports are incremental; unrelated messages must not refresh the
         # age of a temperature sample. This transient reading is not restored.
@@ -1445,7 +1451,9 @@ def _save_spool_mapping(slot, spool_id):
     # Never change the mapping while a job is active or its state is unknown.
     with _lock, _mapping_lock:
         if (_state.get("printing") or _state.get("gcode_state") not in ("IDLE", "FINISH", "FAILED")
-                or not _state.get("_live_gcode")):
+                or not _state.get("_live_gcode") or not _mqtt_client
+                or not _mqtt_client.is_connected()
+                or not 0 <= time.monotonic() - _state.get("_last_gcode_report", -float("inf")) <= 60):
             return ("לא ניתן לשנות שיוך בזמן הדפסה או כשמצב המדפסת אינו ידוע."
                     if LANGUAGE == "he" else "Cannot change mapping while printing or printer state is unknown.")
         try:
@@ -1467,7 +1475,7 @@ def _save_spool_mapping(slot, spool_id):
                 mapping.pop(key, None)
             save_mapping(mapping)
         except (OSError, ValueError):
-            log.exception("Could not persist spool mapping")
+            log.error("Could not persist spool mapping")
             return ("שמירת השיוך נכשלה." if LANGUAGE == "he" else "Could not save spool mapping.")
     if _ams_ha_sync:
         _ams_ha_sync.publish_state()
@@ -2458,14 +2466,14 @@ def main():
     global _octo_notifications, _gadget_guard, _gadget_api, _ams_ha_sync
     if options.get("ams_mqtt_host"):
         try:
-            if not SPOOLMAN_URL or not PRINTER_SERIAL or not options.get("ams_mqtt_username") or not options.get("ams_mqtt_password"):
-                raise ValueError("Spoolman, printer serial and private MQTT credentials are required")
-            _ams_ha_sync = AMSHASync(mqtt, options, PRINTER_SERIAL, load_mapping,
+            if not SPOOLMAN_URL or not options.get("ams_mqtt_username") or not options.get("ams_mqtt_password"):
+                raise ValueError("Spoolman and private MQTT credentials are required")
+            _ams_ha_sync = AMSHASync(mqtt, options, bridge_id(DATA_DIR), load_mapping,
                                      _save_spool_mapping, lambda: _spoolman_get("/api/v1/spool"))
             _ams_ha_sync.start()
-        except Exception:
+        except Exception as exc:
             _ams_ha_sync = None
-            log.exception("Optional AMS HA sync could not start")
+            log.error("Optional AMS HA sync could not start (%s); check local MQTT settings and TLS", type(exc).__name__)
     direct_enabled = options.get("gadget_api_enabled", False)
     if options.get("octoeverywhere_notifications", False) or direct_enabled:
         try:
