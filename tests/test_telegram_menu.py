@@ -75,7 +75,7 @@ class HandlersTest(unittest.TestCase):
             'split_messages': display.split_messages, 'color_to_emoji': lambda color: '🔵', 'filament_hex': display.filament_hex,
             '_gadget_status_text': lambda: 'Gadget status', 'printer_cmd': Mock(),
         }
-        for name in ('status', 'cam', 'ams', 'map', 'spools', 'pause', 'resume', 'light',
+        for name in ('status', 'cam', 'ams', 'map', 'spools', 'opened', 'pause', 'resume', 'light',
                      'history', 'printerinfo', 'debug', 'gadget_retry', 'octo'):
             self.env['cmd_' + name] = Mock()
         self.message = SimpleNamespace(chat=SimpleNamespace(id='123'), from_user=SimpleNamespace(id=7),
