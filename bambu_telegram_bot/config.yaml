@@ -24,6 +24,10 @@ options:
   telegram_token: "YOUR_TELEGRAM_BOT_TOKEN"
   telegram_chat_id: "YOUR_CHAT_ID"
   spoolman_url: ""
+  ams_mqtt_host: ""
+  ams_mqtt_port: 1883
+  ams_mqtt_username: ""
+  ams_mqtt_password: ""
   inventory_share_url: ""
   inventory_share_token: ""
   octoeverywhere_notifications: false
@@ -44,6 +48,10 @@ schema:
   telegram_token: str
   telegram_chat_id: str
   spoolman_url: str?
+  ams_mqtt_host: str?
+  ams_mqtt_port: port?
+  ams_mqtt_username: str?
+  ams_mqtt_password: password?
   inventory_share_url: str?
   inventory_share_token: password?
   octoeverywhere_notifications: bool?
