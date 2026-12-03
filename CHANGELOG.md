@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.1.1
+
+- `/ams` shows the assigned Spoolman spool number in each slot, also when
+  Spoolman cannot be reached; spool names are HTML-escaped.
+
 ## 2.1.0
 
 - Optional two-way AMS spool assignment sync with Home Assistant over MQTT

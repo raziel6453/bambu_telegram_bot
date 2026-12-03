@@ -75,7 +75,8 @@ class AmsNotificationsTest(unittest.TestCase):
             "read_mapping": lambda path: dict(self.mapping), "request_pushall": Mock(),
             "_mqtt_client": Mock(), "_ams_ha_sync": None, "LANGUAGE": "en",
             "_spoolman_get": lambda path: [{"id": 42, "remaining_weight": 500}],
-            "color_to_emoji": lambda color: "",
+            "color_to_emoji": lambda color: "", "hex_to_color_name": lambda color: "",
+            "html": __import__("html"),
         }
         tree = ast.parse(SOURCE.read_text())
         names = {"tg_send", "_notify_pause", "on_message", "chat_ok", "cb_map", "cb_setslot"}
@@ -218,6 +219,23 @@ class AmsNotificationsTest(unittest.TestCase):
         self.env["cb_setslot"](self.callback("setslot_2_0"))
         self.assertEqual(self.mapping, {})
         self.assertIn("spoolman_unmapped", self.bot.send_message.call_args.args[1])
+
+    def test_ams_shows_spool_numbers_even_without_spoolman_details(self):
+        self.mapping.update({"0": 42, "2": 43})
+        self.env["_ams_state"].update({str(i): {"type": "PLA", "remain": 50} for i in range(4)})
+        details = {42: {"id": 42, "remaining_weight": 500,
+                        "filament": {"name": "Black <Matte>", "material": "PLA", "vendor": {"name": "B&Co"}}}}
+        self.env["_spoolman_get"] = lambda path: details.get(int(path.rsplit("/", 1)[1]))
+        self.env["cmd_ams"](self.message("/ams"))
+        text = self.bot.reply_to.call_args.args[1]
+        self.assertIn("ams_slot_spoolman: {'slot': 1, 'sid': '42'", text)
+        source = SOURCE.read_text()
+        self.assertEqual(source.count('"ams_slot_spoolman": "Slot {slot}: <b>#{sid}</b>'), 1)
+        self.assertEqual(source.count('"ams_slot_spoolman": "סלוט {slot}: <b>#{sid}</b>'), 1)
+        self.assertIn("Black &lt;Matte&gt;", text)
+        self.assertIn("B&amp;Co", text)
+        self.assertIn("ams_slot_unknown", text)
+        self.assertIn("'sid': '43'", text)
 
     def test_slot_keyboards_use_same_order_for_map_and_ams(self):
         self.env["cmd_map"](self.message("/map"))
