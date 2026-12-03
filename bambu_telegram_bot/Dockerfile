@@ -7,6 +7,7 @@ COPY requirements.txt /app/requirements.txt
 RUN pip install --no-cache-dir -r /app/requirements.txt
 
 COPY bambu_monitor.py /app/bambu_monitor.py
+COPY ams_ha_sync.py /app/ams_ha_sync.py
 COPY spool_wizard.py /app/spool_wizard.py
 COPY spool_display.py /app/spool_display.py
 COPY error_reasons.py /app/error_reasons.py
