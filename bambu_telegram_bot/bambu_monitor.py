@@ -1449,7 +1449,9 @@ def _save_spool_mapping(slot, spool_id):
             return t("map_invalid_spool")
     # Printer reports and print-finish accounting hold _lock, including deductions.
     # Never change the mapping while a job is active or its state is unknown.
-    with _lock, _mapping_lock:
+    # Telegram text replies already hold _mapping_lock. Keep this lock order
+    # consistent for HA and Telegram to avoid a cross-thread deadlock.
+    with _mapping_lock, _lock:
         if (_state.get("printing") or _state.get("gcode_state") not in ("IDLE", "FINISH", "FAILED")
                 or not _state.get("_live_gcode") or not _mqtt_client
                 or not _mqtt_client.is_connected()
