@@ -15,7 +15,6 @@ ports_description:
   8765/tcp: "OctoEverywhere LAN webhooks (optional; same-host add-ons use internal DNS)"
 map:
   - config:rw
-  - ssl:ro
 options:
   printer_ip: "192.168.1.50"
   printer_serial: "01P00A123456789"
