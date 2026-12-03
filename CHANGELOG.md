@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.2
+
+- Colour emoji and names now use the closest colour family to the Spoolman
+  hex (or the printer's tray colour) instead of a few fixed ranges, so far
+  fewer spools fall back to 🧵. Multi-colour filaments use their first colour.
+
 ## 2.1.1
 
 - `/ams` shows the assigned Spoolman spool number in each slot, also when
