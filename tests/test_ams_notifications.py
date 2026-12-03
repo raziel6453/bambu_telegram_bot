@@ -72,6 +72,7 @@ class AmsNotificationsTest(unittest.TestCase):
             "load_mapping": lambda: dict(self.mapping),
             "save_mapping": save_mapping,
             "os": os, "SPOOLMAN_MAPPING_FILE": str(mapping_file),
+            "read_mapping": lambda path: dict(self.mapping), "request_pushall": Mock(),
             "_mqtt_client": Mock(), "_ams_ha_sync": None, "LANGUAGE": "en",
             "_spoolman_get": lambda path: [{"id": 42, "remaining_weight": 500}],
             "color_to_emoji": lambda color: "",
@@ -79,14 +80,17 @@ class AmsNotificationsTest(unittest.TestCase):
         tree = ast.parse(SOURCE.read_text())
         names = {"tg_send", "_notify_pause", "on_message", "chat_ok", "cb_map", "cb_setslot"}
         names.update({"_mapping_key", "_clear_mapping", "_save_spool_mapping", "_mapping_accepts_text",
-                      "process_mapping_reply", "_show_mapping_choices", "cmd_map", "cmd_spools", "cmd_ams"})
+                      "process_mapping_reply", "_show_mapping_choices", "cmd_map", "cmd_spools", "cmd_ams",
+                      "_send_mapping_problem", "_assigned_message", "_printer_link_up", "_gcode_age",
+                      "_refresh_printer_state", "_printer_allows_mapping"})
+        constants = {"_state", "GCODE_FRESH_SECONDS", "GCODE_REFRESH_TIMEOUT", "_MAPPING_SAFE_STATES"}
         selected = []
         for node in tree.body:
             if isinstance(node, ast.FunctionDef) and node.name in names:
                 node.decorator_list = []
                 selected.append(node)
             elif isinstance(node, ast.Assign) and any(
-                isinstance(target, ast.Name) and target.id == "_state"
+                isinstance(target, ast.Name) and target.id in constants
                 for target in node.targets
             ):
                 selected.append(node)
@@ -204,6 +208,16 @@ class AmsNotificationsTest(unittest.TestCase):
         self.env["cb_setslot"](self.callback("setslot_2_43"))
         self.assertEqual(self.mapping, {"3": 42, "1": 43})
         self.assertFalse(self.env["_mapping_accepts_text"](self.message("42")))
+
+    def test_unassign_button_works_without_any_available_spool(self):
+        self.env["_save_spool_mapping"](2, 42)
+        self.env["_spoolman_get"] = lambda path: None
+        self.env["cb_map"](self.callback("map_2"))
+        buttons = self.bot.send_message.call_args.kwargs["reply_markup"].buttons
+        self.assertEqual([b.callback_data for b in buttons], ["setslot_2_0"])
+        self.env["cb_setslot"](self.callback("setslot_2_0"))
+        self.assertEqual(self.mapping, {})
+        self.assertIn("spoolman_unmapped", self.bot.send_message.call_args.args[1])
 
     def test_slot_keyboards_use_same_order_for_map_and_ams(self):
         self.env["cmd_map"](self.message("/map"))

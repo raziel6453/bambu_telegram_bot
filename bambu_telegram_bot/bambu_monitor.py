@@ -18,6 +18,7 @@ from gadget_guard import GadgetGuard, urgent_text
 from gadget_api import GadgetAPI
 from telegram_menu import command_entries, menu_view
 from ams_ha_sync import AMSHASync, bridge_id
+from mapping_store import read_mapping, write_json_atomic
 
 _pause_reason = PauseReason()
 
@@ -27,7 +28,7 @@ _gadget_guard = None
 _gadget_api = None
 _ams_ha_sync = None
 
-VERSION = "2.0.31"
+VERSION = "2.1.0"
 
 # ── Dependencies ──────────────────────────────────────────────────────────────
 try:
@@ -118,7 +119,7 @@ logging.basicConfig(
 log = logging.getLogger("bambu")
 
 log.info(f"=== BambuBuddy {VERSION} ===")
-log.info(f"Printer IP: {PRINTER_IP} | Serial: {PRINTER_SERIAL}")
+log.info(f"Printer IP: {PRINTER_IP}")
 log.info(f"Spoolman: {SPOOLMAN_URL or 'not configured'}")
 log.info(f"HA API: {'enabled' if HA_AVAILABLE else 'disabled'}")
 log.info(f"Language: {LANGUAGE}")
@@ -179,6 +180,11 @@ STRINGS = {
         "invalid_number":    "❌ שגיאה: נא להקליד מספר חוקי.",
         "spools_title":      "📦 מלאי Spoolman:\n",
         "spools_empty":      "המלאי ריק.",
+        "spoolman_unmapped": "✅ השיוך לסלוט {slot} הוסר.",
+        "unassign_button":   "✖️ הסר שיוך מסלוט {slot}",
+        "map_locked":        "❌ לא ניתן לשנות שיוך בזמן הדפסה או כשמצב המדפסת אינו ידוע.",
+        "map_duplicate":     "❌ הספול כבר משויך לסלוט אחר. הסר קודם את השיוך הקיים.",
+        "map_save_failed":   "❌ שמירת השיוך נכשלה. בדוק את קובץ השיוכים ואת הלוג.",
         "spoolman_mapped":   "✅ Spoolman ID {sid} שויך לסלוט {slot}.",
         "spoolman_usage":    "❌ שימוש: /map [סלוט 1-4] [spoolman_id]",
         "spoolman_no_url":   "❌ Spoolman לא הוגדר בהגדרות ה-Add-on.",
@@ -288,6 +294,11 @@ STRINGS = {
         "invalid_number":    "❌ Error: Please type a valid number.",
         "spools_title":      "📦 Spoolman Inventory:\n",
         "spools_empty":      "Inventory is empty.",
+        "spoolman_unmapped": "✅ Slot {slot} unassigned.",
+        "unassign_button":   "✖️ Unassign slot {slot}",
+        "map_locked":        "❌ Cannot change mapping while printing or while the printer state is unknown.",
+        "map_duplicate":     "❌ This spool is already assigned to another slot. Unassign it first.",
+        "map_save_failed":   "❌ Could not save the spool mapping. Check the mapping file and the log.",
         "spoolman_mapped":   "✅ Spoolman ID {sid} mapped to Slot {slot}.",
         "spoolman_usage":    "❌ Usage: /map [slot 1-4] [spoolman_id]",
         "spoolman_no_url":   "❌ Spoolman is not configured in Add-on settings.",
@@ -472,29 +483,24 @@ def _load_json(path, default):
 
 def _save_json(path, data):
     try:
-        with open(path, "w") as f:
-            json.dump(data, f, default=str)
+        write_json_atomic(path, data, default=str)
     except Exception as e:
         log.error(f"Failed to save {path}: {e}")
 
 
 def load_mapping():
-    return _load_json(SPOOLMAN_MAPPING_FILE, {})
+    try:
+        return read_mapping(SPOOLMAN_MAPPING_FILE)
+    except (OSError, ValueError) as e:
+        # Readers see no assignments (so nothing is charged to a guessed spool);
+        # writers use read_mapping directly and refuse to overwrite the file.
+        log.error(f"Spool mapping is unreadable ({type(e).__name__}); restore it from a backup")
+        return {}
 
 
 def save_mapping(m):
-    # All writers use _save_spool_mapping; atomic replacement avoids partial reads.
-    import tempfile
-    fd, tmp = tempfile.mkstemp(prefix=".spoolmap-", dir=os.path.dirname(os.path.abspath(SPOOLMAN_MAPPING_FILE)))
-    try:
-        with os.fdopen(fd, "w") as f:
-            json.dump(m, f)
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(tmp, SPOOLMAN_MAPPING_FILE)
-    finally:
-        if os.path.exists(tmp):
-            os.unlink(tmp)
+    # All assignment writes go through _save_spool_mapping.
+    write_json_atomic(SPOOLMAN_MAPPING_FILE, m)
 
 
 # ── HA Integration ────────────────────────────────────────────────────────────
@@ -1227,7 +1233,7 @@ def on_connect(client, userdata, flags, rc):
         _mqtt_client = client
         topic = f"device/{PRINTER_SERIAL}/report"
         client.subscribe(topic)
-        log.info(f"MQTT connected ✓ subscribed to {topic}")
+        log.info("MQTT connected ✓ subscribed to printer reports")
         tg_send(t("connected", version=VERSION, mode=mode))
         # Request full state dump 2s after connect (gives printer time to respond)
         threading.Timer(2.0, request_pushall).start()
@@ -1437,40 +1443,69 @@ def _clear_mapping(message, user_id=None):
             pass
 
 
+# A1/P1 printers send incremental reports: gcode_state is repeated only when it
+# changes or on a full "pushall" report. Ask for one when ours has aged out.
+GCODE_FRESH_SECONDS = 60
+GCODE_REFRESH_TIMEOUT = 8
+_MAPPING_SAFE_STATES = ("IDLE", "FINISH", "FAILED")
+
+
+def _printer_link_up():
+    client = _mqtt_client
+    return bool(client and client.is_connected() and _state.get("_live_gcode"))
+
+
+def _gcode_age():
+    return time.monotonic() - _state.get("_last_gcode_report", -float("inf"))
+
+
+def _refresh_printer_state():
+    """Wait briefly for a current gcode_state. Never call while holding _lock."""
+    if not _printer_link_up() or 0 <= _gcode_age() <= GCODE_FRESH_SECONDS:
+        return
+    requested = time.monotonic()
+    request_pushall()
+    while time.monotonic() - requested < GCODE_REFRESH_TIMEOUT:
+        if _state.get("_last_gcode_report", -float("inf")) >= requested:
+            return
+        time.sleep(0.1)
+
+
+def _printer_allows_mapping():
+    return (_printer_link_up() and _state.get("gcode_state") in _MAPPING_SAFE_STATES
+            and 0 <= _gcode_age() <= GCODE_FRESH_SECONDS)
+
+
+def _mapping_block_reason():
+    """Early check, used before creating inventory that is meant for a slot."""
+    _refresh_printer_state()
+    with _lock:
+        return None if _printer_allows_mapping() else t("map_locked")
+
+
 def _save_spool_mapping(slot, spool_id):
+    """The only writer of slot assignments (spool_id 0 unassigns)."""
     if type(slot) is not int or type(spool_id) is not int or not 1 <= slot <= 4 or spool_id < 0:
         return t("spoolman_usage")
     if spool_id:
         spools = _spoolman_get("/api/v1/spool")
         if not isinstance(spools, list):
             return t("map_unreachable")
-        spool = next((s for s in spools if s.get("id") == spool_id), None)
+        spool = next((s for s in spools if isinstance(s, dict) and s.get("id") == spool_id), None)
         if not spool or spool.get("archived") or (spool.get("remaining_weight") or 0) <= 0:
             return t("map_invalid_spool")
+    _refresh_printer_state()
     # Printer reports and print-finish accounting hold _lock, including deductions.
-    # Never change the mapping while a job is active or its state is unknown.
     # Telegram text replies already hold _mapping_lock. Keep this lock order
-    # consistent for HA and Telegram to avoid a cross-thread deadlock.
+    # (_mapping_lock, then _lock) to avoid a cross-thread deadlock.
     with _mapping_lock, _lock:
-        if (_state.get("printing") or _state.get("gcode_state") not in ("IDLE", "FINISH", "FAILED")
-                or not _state.get("_live_gcode") or not _mqtt_client
-                or not _mqtt_client.is_connected()
-                or not 0 <= time.monotonic() - _state.get("_last_gcode_report", -float("inf")) <= 60):
-            return ("לא ניתן לשנות שיוך בזמן הדפסה או כשמצב המדפסת אינו ידוע."
-                    if LANGUAGE == "he" else "Cannot change mapping while printing or printer state is unknown.")
+        if not _printer_allows_mapping():
+            return t("map_locked")
         try:
-            # A corrupt existing file must not be silently replaced with an empty map.
-            if os.path.exists(SPOOLMAN_MAPPING_FILE):
-                with open(SPOOLMAN_MAPPING_FILE) as f:
-                    mapping = json.load(f)
-                if not isinstance(mapping, dict):
-                    raise ValueError("Invalid mapping file")
-            else:
-                mapping = {}
+            mapping = read_mapping(SPOOLMAN_MAPPING_FILE)
             key = str(slot - 1)
             if spool_id and any(k != key and str(v) == str(spool_id) for k, v in mapping.items()):
-                return ("הספול כבר משויך לסלוט אחר." if LANGUAGE == "he"
-                        else "This spool is already assigned to another slot. Unassign it first.")
+                return t("map_duplicate")
             if spool_id:
                 mapping[key] = spool_id
             else:
@@ -1478,10 +1513,20 @@ def _save_spool_mapping(slot, spool_id):
             save_mapping(mapping)
         except (OSError, ValueError):
             log.error("Could not persist spool mapping")
-            return ("שמירת השיוך נכשלה." if LANGUAGE == "he" else "Could not save spool mapping.")
+            return t("map_save_failed")
     if _ams_ha_sync:
-        _ams_ha_sync.publish_state()
+        try:
+            _ams_ha_sync.publish_state()
+        except Exception as error:
+            # The assignment is saved; the periodic refresh will republish it.
+            log.warning("AMS HA publish failed (%s)", type(error).__name__)
     return None
+
+
+def _assigned_message(slot, spool_id):
+    if spool_id:
+        return t("spoolman_mapped", sid=spool_id, slot=slot)
+    return t("spoolman_unmapped", slot=slot)
 
 
 def _mapping_accepts_text(message):
@@ -1790,18 +1835,31 @@ def cmd_ams(message):
                 
     bot.reply_to(message, res, parse_mode="HTML", reply_markup=markup)
 
+def _send_mapping_problem(message, text, unassign):
+    """Unassigning must stay possible when there is nothing to choose from."""
+    markup = None
+    if unassign:
+        markup = telebot.types.InlineKeyboardMarkup(row_width=1)
+        markup.add(unassign)
+    bot.send_message(message.chat.id, text, reply_markup=markup)
+
+
 def _show_mapping_choices(message, slot, user_id, page=0, edit=False):
     if not SPOOLMAN_URL:
         bot.send_message(message.chat.id, t("spoolman_no_url"))
         return
+    unassign = None
+    if load_mapping().get(str(slot - 1)):
+        unassign = telebot.types.InlineKeyboardButton(
+            t("unassign_button", slot=slot), callback_data=f"setslot_{slot}_0")
     spools = _spoolman_get("/api/v1/spool")
     if spools is None:
-        bot.send_message(message.chat.id, t("map_unreachable"))
+        _send_mapping_problem(message, t("map_unreachable"), unassign)
         return
     available = sorted((s for s in spools if not s.get("archived")
                         and (s.get("remaining_weight") or 0) > 0), key=lambda s: s["id"])
     if not available:
-        bot.send_message(message.chat.id, t("spools_empty"))
+        _send_mapping_problem(message, t("spools_empty"), unassign)
         return
     page_size = 6
     pages = (len(available) + page_size - 1) // page_size
@@ -1824,6 +1882,8 @@ def _show_mapping_choices(message, slot, user_id, page=0, edit=False):
             "▶", callback_data=f"map_{slot}_{page + 1}"))
     if navigation:
         markup.row(*navigation)
+    if unassign:
+        markup.row(unassign)
     markup.row(telebot.types.InlineKeyboardButton(
         "↩️ AMS", callback_data="menu:page:ams"))
     texts = list(split_messages("\n\n".join(descriptions)))
@@ -1887,7 +1947,7 @@ def cb_setslot(call):
         bot.edit_message_reply_markup(call.message.chat.id, call.message.message_id, reply_markup=None)
     except Exception:
         pass
-    bot.send_message(call.message.chat.id, t("spoolman_mapped", sid=spool_id, slot=slot))
+    bot.send_message(call.message.chat.id, _assigned_message(slot, spool_id))
 
 
 @bot.message_handler(commands=["history"])
@@ -2069,9 +2129,7 @@ def cmd_map(message):
             return
         sid = int(parts[2])
         error = _save_spool_mapping(slot, sid)
-        success = t("spoolman_mapped", sid=sid, slot=slot) if sid else (
-            f"השיוך לסלוט {slot} הוסר." if LANGUAGE == "he" else f"Slot {slot} unassigned.")
-        bot.reply_to(message, error or success)
+        bot.reply_to(message, error or _assigned_message(slot, sid))
     except (ValueError, IndexError):
         bot.reply_to(message, t("spoolman_usage"))
 
@@ -2094,6 +2152,11 @@ def cmd_set(message):
         material = parts[3]
         if not 1 <= slot <= 4:
             raise ValueError("Slot out of range")
+
+        blocked = _mapping_block_reason()
+        if blocked:
+            bot.reply_to(message, blocked)
+            return
 
         ams_info = _ams_state.get(str(slot - 1), {})
         color    = ams_info.get("color", "FFFFFF")[:6]  # strip alpha if 8-char
@@ -2239,7 +2302,12 @@ def process_spool_create_weight(message, slot, brand, material, color):
         weight = float(message.text.strip())
         if weight <= 0:
             raise ValueError()
-            
+
+        blocked = _mapping_block_reason()
+        if blocked:
+            bot.reply_to(message, blocked)
+            return
+
         fil_payload = {
             "name": f"{brand} {material}",
             "material": material,
@@ -2470,7 +2538,8 @@ def main():
         try:
             if not SPOOLMAN_URL or not options.get("ams_mqtt_username") or not options.get("ams_mqtt_password"):
                 raise ValueError("Spoolman and private MQTT credentials are required")
-            _ams_ha_sync = AMSHASync(mqtt, options, bridge_id(DATA_DIR), load_mapping,
+            _ams_ha_sync = AMSHASync(mqtt, options, bridge_id(DATA_DIR),
+                                     lambda: read_mapping(SPOOLMAN_MAPPING_FILE),
                                      _save_spool_mapping, lambda: _spoolman_get("/api/v1/spool"))
             _ams_ha_sync.start()
         except Exception as exc:
