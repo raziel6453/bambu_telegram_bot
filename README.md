@@ -108,7 +108,7 @@ Send `/menu` (also `/start` or `/help`) to open six main buttons: **Status**,
 **Camera**, **AMS**, **Spools**, **Print controls**, and **More**. Navigation edits
 one menu message and each submenu has a Back button.
 
-- **AMS:** slot status and spool mapping, keeping the AMS Lite arrangement `1 3 / 2 4`.
+- **AMS:** slot status, spool mapping and unassigning, keeping the AMS Lite arrangement `1 3 / 2 4`.
 - **Spools:** inventory, add a spool, and update weight. Weight selection shows six
   spools per page with full names in the message; empty spools remain selectable.
   There is no longer an 80-spool cutoff. Adding a spool shows six colors per page
@@ -148,6 +148,7 @@ prompt accidentally. Mapping still accepts a spool ID typed as a number.
 | `/spools` | List all spools in your Spoolman inventory |
 | `/addspool` | Guided creation: choose material, color and weight, then save to inventory |
 | `/map [slot] [spool_id]` | Pick slot 1–4, then choose a spool button or reply with its ID. `/map 2` opens slot 2; `/map 2 42` maps directly |
+| `/map <slot> 0` | Unassign a slot |
 | `/set <slot> <brand> <material>` | Create a new spool in Spoolman and map the slot automatically |
 | `/update` | Interactive mode: Select a spool and manually update its remaining weight via chat |
 
@@ -164,6 +165,11 @@ prompt accidentally. Mapping still accepts a spool ID typed as a number.
 ---
 
 ## 🧵 Spoolman Integration
+
+Slot assignments can also be changed from Home Assistant: see
+[AMS spool sync](docs/ams-ha-sync.md) (setup, security and rollback). Since 2.1.0
+assignments can only change while the printer is connected and not printing or
+paused, and one spool can occupy only one slot.
 
 ### Easy spool creation
 

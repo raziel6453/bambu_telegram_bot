@@ -1,0 +1,49 @@
+name: Tests
+on:
+  push:
+    branches: [main, feature/ams-ha-sync]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install -r bambu_telegram_bot/requirements.txt
+      - run: python -m compileall -q bambu_telegram_bot tests
+      - run: python -m unittest discover -s tests -v
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: sudo apt-get update && sudo apt-get install -y mosquitto
+      # Ubuntu confines /usr/sbin/mosquitto with AppArmor, which blocks the test
+      # brokers' temp-directory config. An unconfined copy runs as the runner user.
+      - run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          cp /usr/sbin/mosquitto "$RUNNER_TEMP/bin/mosquitto"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - run: pip install -r bambu_telegram_bot/requirements.txt pip-audit
+      - run: pip-audit -r bambu_telegram_bot/requirements.txt
+      - run: python -m unittest discover -s tests/integration -v
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: docker build -t bambubuddy-test bambu_telegram_bot
+      - run: docker run --rm bambubuddy-test python -c "import ams_ha_sync, mapping_store, ssl, paho.mqtt.client"

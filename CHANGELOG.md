@@ -1,0 +1,14 @@
+# Changelog
+
+## 2.1.0
+
+- Optional two-way AMS spool assignment sync with Home Assistant over MQTT
+  (see `docs/ams-ha-sync.md`).
+- Assignments are refused while printing or paused, or when the printer state
+  cannot be confirmed; a stale state is refreshed on demand.
+- One spool per slot; unassign with `/map <slot> 0` or the new button.
+- Mapping, history and state files are written atomically with mode 0600; a
+  damaged mapping file is never overwritten.
+- Least privilege: the add-on maps only `/share` read-only; printer access code
+  and Telegram token are masked fields; the printer serial is no longer logged.
+- Dependency version ranges are pinned.
