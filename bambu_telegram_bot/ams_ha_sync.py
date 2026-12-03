@@ -69,11 +69,11 @@ class AMSHASync:
             self.client = mqtt.Client()
         self.client.username_pw_set(options["ams_mqtt_username"], options["ams_mqtt_password"])
         if tls:
-            # System trust store by default; optional private CA from /ssl.
+            # System trust store by default; optional private CA from existing /config access.
             ca_name = options.get("ams_mqtt_ca_file", "").strip()
             if ca_name and not re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*\.pem", ca_name):
                 raise ValueError("Invalid MQTT CA filename")
-            context = ssl.create_default_context(cafile=f"/ssl/{ca_name}" if ca_name else None)
+            context = ssl.create_default_context(cafile=f"/config/ams_mqtt_ca/{ca_name}" if ca_name else None)
             context.minimum_version = ssl.TLSVersion.TLSv1_2
             self.client.tls_set_context(context)
         self.client.will_set(self.prefix + "/availability", "offline", qos=1, retain=True)
