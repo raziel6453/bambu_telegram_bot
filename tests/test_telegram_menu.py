@@ -72,7 +72,7 @@ class HandlersTest(unittest.TestCase):
             '_spool_wizard': SimpleNamespace(lock=threading.RLock(), sessions={}, start=Mock()),
             't': lambda key, **kw: key, 'SPOOLMAN_URL': 'http://spoolman.invalid',
             '_spoolman_get': Mock(), 'spool_description': display.spool_description,
-            'split_messages': display.split_messages, 'color_to_emoji': lambda color: '🔵',
+            'split_messages': display.split_messages, 'color_to_emoji': lambda color: '🔵', 'filament_hex': display.filament_hex,
             '_gadget_status_text': lambda: 'Gadget status', 'printer_cmd': Mock(),
         }
         for name in ('status', 'cam', 'ams', 'map', 'spools', 'pause', 'resume', 'light',

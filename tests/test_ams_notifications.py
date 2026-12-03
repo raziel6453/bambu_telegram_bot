@@ -76,6 +76,7 @@ class AmsNotificationsTest(unittest.TestCase):
             "_mqtt_client": Mock(), "_ams_ha_sync": None, "LANGUAGE": "en",
             "_spoolman_get": lambda path: [{"id": 42, "remaining_weight": 500}],
             "color_to_emoji": lambda color: "", "hex_to_color_name": lambda color: "",
+            "filament_hex": display.filament_hex,
             "html": __import__("html"),
         }
         tree = ast.parse(SOURCE.read_text())

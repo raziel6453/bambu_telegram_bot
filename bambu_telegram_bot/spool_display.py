@@ -1,4 +1,80 @@
 """Shared, unabridged Telegram inventory text and AMS slot buttons."""
+import re
+
+# Colour family -> (emoji, English, Hebrew). Emoji match the /addspool colours.
+COLOR_FAMILIES = {
+    "black": ("⚫", "Black", "שחור"), "white": ("⚪", "White", "לבן"), "gray": ("🩶", "Gray", "אפור"),
+    "brown": ("🟤", "Brown", "חום"), "red": ("🔴", "Red", "אדום"), "orange": ("🟠", "Orange", "כתום"),
+    "yellow": ("🟡", "Yellow", "צהוב"), "green": ("🟢", "Green", "ירוק"), "cyan": ("🩵", "Cyan", "טורקיז"),
+    "blue": ("🔵", "Blue", "כחול"), "purple": ("🟣", "Purple", "סגול"), "pink": ("🌸", "Pink", "ורוד"),
+}
+
+
+def _rgb(hexcode):
+    value = str(hexcode or "").strip().lstrip("#")
+    if not re.fullmatch(r"[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?", value):
+        return None
+    if len(value) == 8 and value[6:] == "00":
+        return None  # Printer reports fully transparent 00000000 for an empty tray.
+    return tuple(int(value[i:i + 2], 16) / 255 for i in (0, 2, 4))
+
+
+def color_family(hexcode):
+    """Closest colour family by hue, lightness and saturation; None if unknown."""
+    rgb = _rgb(hexcode)
+    if rgb is None:
+        return None
+    r, g, b = rgb
+    high, low = max(rgb), min(rgb)
+    delta = high - low
+    if high < 0.18:
+        return "black"
+    if delta < 0.12 or (delta < 0.2 and high > 0.9):
+        return "white" if high > 0.86 else "black" if high < 0.3 else "gray"
+    if high == r:
+        hue = ((g - b) / delta) % 6
+    elif high == g:
+        hue = (b - r) / delta + 2
+    else:
+        hue = (r - g) / delta + 4
+    hue *= 60
+    if 12 < hue < 45 and high < 0.66:
+        return "brown"
+    if hue < 15 or hue >= 345:
+        return "pink" if low > 0.55 else "red"
+    if hue < 45:
+        return "orange"
+    if hue < 70:
+        return "yellow"
+    if hue < 165:
+        return "green"
+    if hue < 195:
+        return "cyan"
+    if hue < 255:
+        return "blue"
+    if hue < 290 or (hue < 335 and high < 0.75):
+        return "purple"
+    return "pink"
+
+
+def filament_hex(filament):
+    """Spoolman colour: color_hex, or the first colour of a multi-colour filament."""
+    filament = filament or {}
+    single = filament.get("color_hex")
+    if single:
+        return single
+    return str(filament.get("multi_color_hexes") or "").split(",")[0].strip()
+
+
+def color_emoji(hexcode):
+    family = color_family(hexcode)
+    return COLOR_FAMILIES[family][0] if family else "🧵"
+
+
+def color_name(hexcode, language="en"):
+    family = color_family(hexcode)
+    return COLOR_FAMILIES[family][2 if language == "he" else 1] if family else ""
+
 
 
 def slot_keyboard(types, spool_id=None):

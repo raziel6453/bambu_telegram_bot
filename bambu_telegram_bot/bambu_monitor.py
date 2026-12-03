@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 from copy import copy
 from spool_wizard import SpoolWizard
-from spool_display import slot_keyboard, spool_description, split_messages
+from spool_display import slot_keyboard, spool_description, split_messages, color_emoji, color_name, filament_hex
 from inventory_share import start_inventory_share
 from printer_diagnostics import PrinterDiagnostics
 from pause_reason import PauseReason
@@ -28,7 +28,7 @@ _gadget_guard = None
 _gadget_api = None
 _ams_ha_sync = None
 
-VERSION = "2.1.1"
+VERSION = "2.1.2"
 
 # ── Dependencies ──────────────────────────────────────────────────────────────
 try:
@@ -384,58 +384,11 @@ def t(key, **kwargs):
 
 # ── Utility ───────────────────────────────────────────────────────────────────
 def color_to_emoji(hexcode: str) -> str:
-    if not hexcode or len(hexcode) < 6:
-        return "🧵"
-    h = hexcode.replace("#", "")[:6]
-    try:
-        r, g, b = int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
-        if r > 200 and g > 200 and b > 200: return "⚪"
-        if r < 50  and g < 50  and b < 50:  return "⚫"
-        if r > 180 and g < 80  and b < 80:  return "🔴"
-        if r < 80  and g > 180 and b < 80:  return "🟢"
-        if r < 80  and g < 80  and b > 180: return "🔵"
-        if r > 180 and g > 180 and b < 80:  return "🟡"
-        if r > 180 and g > 100 and b < 80:  return "🟠"
-        if r > 100 and g < 80  and b > 100: return "🟣"
-    except Exception:
-        pass
-    return "🧵"
+    return color_emoji(hexcode)
 
 
 def hex_to_color_name(hexcode: str) -> str:
-    if not hexcode or len(hexcode) < 6:
-        return ""
-    h = hexcode.replace("#", "")[:6]
-    try:
-        r, g, b = int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
-        
-        palette = {
-            "White": (255, 255, 255), "Black": (0, 0, 0), "Gray": (128, 128, 128),
-            "Red": (255, 0, 0), "Green": (0, 255, 0), "Blue": (0, 0, 255),
-            "Yellow": (255, 255, 0), "Orange": (255, 165, 0), "Purple": (128, 0, 128),
-            "Cyan": (0, 255, 255), "Magenta": (255, 0, 255), "Pink": (255, 192, 203),
-            "Brown": (165, 42, 42)
-        }
-        
-        best_name = ""
-        min_dist = float('inf')
-        for name, (pr, pg, pb) in palette.items():
-            dist = (r - pr)**2 + (g - pg)**2 + (b - pb)**2
-            if dist < min_dist:
-                min_dist = dist
-                best_name = name
-                
-        if LANGUAGE == "he":
-            he_map = {
-                "White": "לבן", "Black": "שחור", "Gray": "אפור", "Red": "אדום",
-                "Green": "ירוק", "Blue": "כחול", "Yellow": "צהוב", "Orange": "כתום",
-                "Purple": "סגול", "Cyan": "טורקיז", "Magenta": "מגנטה", "Pink": "ורוד",
-                "Brown": "חום"
-            }
-            return he_map.get(best_name, best_name)
-        return best_name
-    except Exception:
-        return ""
+    return color_name(hexcode, LANGUAGE)
 
 
 def fmt_mins(mins: int) -> str:
@@ -1805,7 +1758,7 @@ def cmd_ams(message):
                 data = _spoolman_get(f"/api/v1/spool/{mapping[sid]}")
                 if data:
                     fil   = data.get("filament", {})
-                    color_hex = fil.get("color_hex", "")
+                    color_hex = filament_hex(fil)
                     emoji = color_to_emoji(color_hex)
                     cname = hex_to_color_name(color_hex)
                     color_str = f"({cname})" if cname else ""
@@ -1874,7 +1827,7 @@ def _show_mapping_choices(message, slot, user_id, page=0, edit=False):
     for spool in available[page * page_size:(page + 1) * page_size]:
         fil = spool.get("filament") or {}
         sid = spool["id"]
-        emoji = color_to_emoji(fil.get("color_hex") or "")
+        emoji = color_to_emoji(filament_hex(fil))
         descriptions.append(spool_description(spool, emoji))
         markup.add(telebot.types.InlineKeyboardButton(
             f"#{sid} · {emoji} {spool['remaining_weight']:g} g", callback_data=f"setslot_{slot}_{sid}"))
@@ -2106,7 +2059,7 @@ def cmd_spools(message):
         if spool.get("archived") or (spool.get("remaining_weight") or 0) <= 0:
             continue
         fil = spool.get("filament") or {}
-        descriptions.append(spool_description(spool, color_to_emoji(fil.get("color_hex") or "")))
+        descriptions.append(spool_description(spool, color_to_emoji(filament_hex(fil))))
     text = t("spools_title") + "\n\n".join(descriptions or [t("spools_empty")])
     for chunk in split_messages(text):
         bot.reply_to(message, chunk, parse_mode=None)
@@ -2226,7 +2179,7 @@ def _show_weight_choices(message, page=0, edit=False):
     markup = telebot.types.InlineKeyboardMarkup(row_width=1)
     descriptions = [t("ask_update_spool"), f"{page + 1}/{pages}"]
     for spool in available[page * page_size:(page + 1) * page_size]:
-        emoji = color_to_emoji((spool.get("filament") or {}).get("color_hex") or "")
+        emoji = color_to_emoji(filament_hex(spool.get("filament")))
         descriptions.append(spool_description(spool, emoji))
         weight = spool.get("remaining_weight")
         grams = f"{weight:g}" if weight is not None else "?"
