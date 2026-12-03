@@ -9,7 +9,8 @@ from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 from copy import copy
 from spool_wizard import SpoolWizard
-from spool_display import slot_keyboard, spool_description, split_messages, color_emoji, color_name, filament_hex
+from spool_display import (slot_keyboard, spool_description, split_messages, color_emoji, color_name,
+                           filament_hex, opened_report)
 from inventory_share import start_inventory_share
 from printer_diagnostics import PrinterDiagnostics
 from pause_reason import PauseReason
@@ -28,7 +29,7 @@ _gadget_guard = None
 _gadget_api = None
 _ams_ha_sync = None
 
-VERSION = "2.1.2"
+VERSION = "2.2.0"
 
 # ── Dependencies ──────────────────────────────────────────────────────────────
 try:
@@ -89,6 +90,9 @@ HA_CAMERA_ENTITY = options.get("ha_camera_entity", "").strip()
 HA_LIGHT_ENTITY  = options.get("ha_light_entity", "").strip()
 HA_WEIGHT_ENTITY = options.get("ha_weight_entity", "").strip()
 LOW_STOCK_THRESH = int(options.get("low_stock_threshold", 100))
+OPENED_FIELD     = str(options.get("opened_field") or "opened").strip()
+if not re.fullmatch(r"[A-Za-z0-9_]+", OPENED_FIELD):
+    OPENED_FIELD = "opened"
 
 SUPERVISOR_TOKEN = os.environ.get("SUPERVISOR_TOKEN", "")
 HA_API           = "http://supervisor/core/api"
@@ -246,6 +250,7 @@ STRINGS = {
             "/cancel — ביטול הדפסה (עם אישור)\n\n"
             "📦 <b>Spoolman</b>\n"
             "/spools — רשימת ספולים\n"
+            "/opened — כמה גלילים פתוחים ואילו\n"
             "/map [סלוט] [id] — שיוך סלוט לספול\n"
             "/set [סלוט] [מותג] [חומר] — ספול חדש + שיוך\n"
             "/update — עדכון ידני של משקל ספול\n\n"
@@ -361,6 +366,7 @@ STRINGS = {
             "/cancel — Cancel print (asks confirmation)\n\n"
             "📦 <b>Spoolman</b>\n"
             "/spools — List inventory\n"
+            "/opened — How many rolls are open, and which\n"
             "/map [slot] [id] — Map slot to existing spool\n"
             "/set [slot] [brand] [material] — Create new spool and map slot\n"
             "/update — Manually update a spool's remaining weight\n\n"
@@ -1591,7 +1597,7 @@ def cb_menu(call):
         return
     actions = {
         "status": cmd_status, "cam": cmd_cam, "ams": cmd_ams, "map": cmd_map,
-        "spools": cmd_spools, "addspool": _spool_wizard.start, "update": cmd_update,
+        "spools": cmd_spools, "opened": cmd_opened, "addspool": _spool_wizard.start, "update": cmd_update,
         "pause": cmd_pause, "resume": cmd_resume, "cancel": cmd_cancel, "light": cmd_light,
         "history": cmd_history, "printerinfo": cmd_printerinfo, "debug": cmd_debug,
         "commands": cmd_commands, "gadgetretry": cmd_gadget_retry, "octo": cmd_octo,
@@ -2062,6 +2068,22 @@ def cmd_spools(message):
         descriptions.append(spool_description(spool, color_to_emoji(filament_hex(fil))))
     text = t("spools_title") + "\n\n".join(descriptions or [t("spools_empty")])
     for chunk in split_messages(text):
+        bot.reply_to(message, chunk, parse_mode=None)
+
+
+@bot.message_handler(commands=["opened"])
+def cmd_opened(message):
+    """How many rolls are open, and which (read-only)."""
+    if not chat_ok(message):
+        return
+    if not SPOOLMAN_URL:
+        bot.reply_to(message, t("spoolman_no_url"))
+        return
+    spools = _spoolman_get("/api/v1/spool")
+    if not isinstance(spools, list):
+        bot.reply_to(message, t("map_unreachable"))
+        return
+    for chunk in split_messages(opened_report(spools, OPENED_FIELD, LANGUAGE, color_to_emoji)):
         bot.reply_to(message, chunk, parse_mode=None)
 
 

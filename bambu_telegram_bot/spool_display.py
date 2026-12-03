@@ -1,4 +1,5 @@
 """Shared, unabridged Telegram inventory text and AMS slot buttons."""
+import json
 import re
 
 # Colour family -> (emoji, English, Hebrew). Emoji match the /addspool colours.
@@ -118,3 +119,49 @@ def split_messages(text, limit=3500):
                 end = boundary + 1
         yield text[:end]
         text = text[end:]
+
+
+def opened_value(spool, key="opened"):
+    """Spoolman returns extra fields as JSON text ("true"); None when unset."""
+    raw = ((spool or {}).get("extra") or {}).get(key)
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except ValueError:
+            raw = raw.strip().lower()
+    if raw in (True, "true"):
+        return True
+    if raw in (False, "false"):
+        return False
+    return None
+
+
+def opened_report(spools, key, language, emoji):
+    """Count and list open rolls, least remaining first (use those first)."""
+    he = language == "he"
+    active = [s for s in spools if isinstance(s, dict) and not s.get("archived")
+              and (s.get("remaining_weight") is None or s.get("remaining_weight") > 0)]
+    states = [(s, opened_value(s, key)) for s in active]
+    opened = [s for s, v in states if v is True]
+    sealed = sum(v is False for _, v in states)
+    unset = sum(v is None for _, v in states)
+    grams = lambda s: s.get("remaining_weight")
+    opened.sort(key=lambda s: (grams(s) is None, grams(s) or 0, s.get("id", 0)))
+    total = sum(grams(s) or 0 for s in opened) / 1000
+    if not opened and not sealed:
+        return ("אף גליל עוד לא סומן כפתוח או סגור. אפשר לסמן בכרטיס המלאי ב-Home Assistant או ב-Spoolman "
+                f"(שדה extra בשם {key})." if he else
+                "No roll is marked opened or sealed yet. Mark them in the Home Assistant inventory card "
+                f"or in Spoolman (extra field '{key}').")
+    lines = [f"🔓 גלילים פתוחים: {len(opened)} · {total:.2f} kg" if he
+             else f"🔓 Open rolls: {len(opened)} · {total:.2f} kg"]
+    for s in opened:
+        f = s.get("filament") or {}
+        name = " ".join(x for x in ((f.get("vendor") or {}).get("name"), f.get("name") or f.get("material")) if x)
+        weight = f"{grams(s):g} g" if grams(s) is not None else ("משקל לא ידוע" if he else "weight unknown")
+        lines.append(f"#{s.get('id')} {emoji(filament_hex(f))} {name or '?'} · {weight}")
+    if not opened:
+        lines.append("אין גלילים פתוחים." if he else "No open rolls.")
+    lines.append(f"\n🔒 סגורים: {sealed} · ללא סימון: {unset}" if he
+                 else f"\n🔒 Sealed: {sealed} · Not marked: {unset}")
+    return "\n".join(lines)

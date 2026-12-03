@@ -31,6 +31,7 @@ def menu_view(types, language, page='main', gcode=''):
         ]),
         'spools': (tr('📦 Spool inventory', '📦 מלאי גלילים'), [
             (tr('📋 Inventory', '📋 הצגת המלאי'), 'action:spools'),
+            (tr('🔓 Open rolls', '🔓 גלילים פתוחים'), 'action:opened'),
             (tr('➕ Add spool', '➕ הוספת גליל'), 'action:addspool'),
             (tr('⚖️ Update weight', '⚖️ עדכון משקל'), 'action:update'),
         ]),
