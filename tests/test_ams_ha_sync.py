@@ -6,13 +6,14 @@ from pathlib import Path
 import sys
 import tempfile
 import threading
+import time
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock
 
 ROOT = Path(__file__).resolve().parents[1] / "bambu_telegram_bot"
 sys.path.insert(0, str(ROOT))
-from ams_ha_sync import AMSHASync, eligible_ids
+from ams_ha_sync import AMSHASync, eligible_ids, bridge_id
 
 
 class MappingTest(unittest.TestCase):
@@ -24,7 +25,8 @@ class MappingTest(unittest.TestCase):
         self.env = {
             "os": os, "json": json, "SPOOLMAN_MAPPING_FILE": str(self.path),
             "_lock": threading.Lock(), "_mapping_lock": threading.RLock(),
-            "_state": {"gcode_state": "IDLE", "_live_gcode": True},
+            "_state": {"gcode_state": "IDLE", "_live_gcode": True, "_last_gcode_report": time.monotonic()},
+            "time": time, "_mqtt_client": Mock(),
             "LANGUAGE": "en", "t": lambda key: key, "log": Mock(),
             "_ams_ha_sync": Mock(),
             "_spoolman_get": Mock(return_value=[
@@ -56,6 +58,11 @@ class MappingTest(unittest.TestCase):
         self.assertEqual(json.loads(self.path.read_text()), {"0": 41})
         self.env["_ams_ha_sync"].publish_state.assert_not_called()
 
+    def test_stale_state_rejected(self):
+        self.env["_state"]["_last_gcode_report"] = time.monotonic() - 61
+        self.assertTrue(self.assign(2, 42))
+        self.assertEqual(json.loads(self.path.read_text()), {"0": 41})
+
     def test_corrupt_mapping_preserved(self):
         self.path.write_text("corrupt")
         self.assertTrue(self.assign(2, 42))
@@ -67,32 +74,62 @@ class BridgeTest(unittest.TestCase):
         self.mqtt = Mock()
         self.mapping = {"0": 41}
         self.bridge = AMSHASync(self.mqtt, {
-            "ams_mqtt_host": "broker.invalid", "ams_mqtt_username": "test",
+            "ams_mqtt_host": "core-mosquitto", "ams_mqtt_allow_local_plaintext": True, "ams_mqtt_username": "test",
             "ams_mqtt_password": "test",
-        }, "serial", lambda: self.mapping, Mock(return_value=None), Mock())
+        }, "a" * 32, lambda: self.mapping, Mock(return_value=None), Mock())
         self.bridge.connected = True
         self.bridge.ids = [41, 42]
 
     def test_state_and_discovery(self):
         self.bridge.publish_state()
         publications = {c.args[0]: c.args[1] for c in self.bridge.client.publish.call_args_list}
-        self.assertEqual(publications["bambubuddy/serial/ams/1/state"], "41")
-        self.assertEqual(publications["bambubuddy/serial/ams/2/state"], "0")
-        cfg = json.loads(publications["homeassistant/select/bambubuddy_serial/slot_1/config"])
+        self.assertEqual(publications["bambubuddy/" + "a" * 32 + "/ams/1/state"], "41")
+        self.assertEqual(publications["bambubuddy/" + "a" * 32 + "/ams/2/state"], "0")
+        cfg = json.loads(publications["homeassistant/select/bambubuddy_" + "a" * 32 + "/slot_1/config"])
         self.assertEqual(cfg["options"], ["0", "41", "42"])
         self.assertFalse(cfg["optimistic"])
         self.assertFalse(cfg["retain"])
+        self.assertEqual(cfg["qos"], 0)
 
     def test_command_routes_to_authoritative_writer_and_ignores_retained(self):
-        msg = SimpleNamespace(topic="bambubuddy/serial/ams/2/set", payload=b"42", retain=True)
+        msg = SimpleNamespace(topic="bambubuddy/" + "a" * 32 + "/ams/2/set", payload=b"42", retain=True)
         self.bridge.on_message(self.bridge.client, None, msg)
         self.bridge.assign.assert_not_called()
         msg.retain = False
         self.bridge.on_message(self.bridge.client, None, msg)
         self.bridge.assign.assert_called_once_with(2, 42)
         result = self.bridge.client.publish.call_args
-        self.assertEqual(result.args[0], "bambubuddy/serial/ams/result")
+        self.assertEqual(result.args[0], "bambubuddy/" + "a" * 32 + "/ams/result")
         self.assertTrue(json.loads(result.args[1])["ok"])
+
+    def test_malformed_and_foreign_commands(self):
+        prefix = self.bridge.prefix
+        for topic, payload in [(prefix + "/5/set", b"42"), ("other/2/set", b"42"),
+                               (prefix + "/2/set", b"00042"), (prefix + "/2/set", b"x" * 100),
+                               (prefix + "/2/set", b"\xff")]:
+            self.bridge.on_message(self.bridge.client, None, SimpleNamespace(topic=topic, payload=payload, retain=False))
+        self.bridge.assign.assert_not_called()
+
+    def test_plaintext_requires_same_host_and_explicit_consent(self):
+        config = {"ams_mqtt_host": "core-mosquitto", "ams_mqtt_username": "u", "ams_mqtt_password": "p"}
+        for host, opt_in in [("core-mosquitto", False), ("external.invalid", True)]:
+            with self.assertRaises(ValueError):
+                AMSHASync(self.mqtt, dict(config, ams_mqtt_host=host, ams_mqtt_allow_local_plaintext=opt_in),
+                          "b" * 32, Mock(), Mock(), Mock())
+
+    def test_tls_uses_verified_context(self):
+        config = {"ams_mqtt_host": "broker.invalid", "ams_mqtt_username": "u", "ams_mqtt_password": "p",
+                  "ams_mqtt_tls": True, "ams_mqtt_port": 8883}
+        bridge = AMSHASync(self.mqtt, config, "b" * 32, Mock(), Mock(), Mock())
+        ctx = bridge.client.tls_set_context.call_args.args[0]
+        self.assertTrue(ctx.check_hostname)
+        self.assertNotEqual(ctx.verify_mode, 0)
+
+    def test_persistent_opaque_id(self):
+        with tempfile.TemporaryDirectory() as d:
+            value = bridge_id(d)
+            self.assertRegex(value, r"^[a-f0-9]{32}$")
+            self.assertEqual(value, bridge_id(d))
 
     def test_eligible_inventory(self):
         self.assertEqual(eligible_ids([{"id": 1, "remaining_weight": 3},
