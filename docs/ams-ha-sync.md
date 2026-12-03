@@ -25,7 +25,8 @@ Spoolman's weight accounting. No existing Spoolman entities need to be replaced.
    For verified TLS instead, set the host to the DNS name in the broker's certificate,
    use its TLS listener (usually 8883), set `ams_mqtt_tls: true`, and leave
    `ams_mqtt_allow_local_plaintext: false`. If the CA is private, put only the
-   CA certificate in HA's SSL folder and set `ams_mqtt_ca_file: your-ca.pem`.
+   CA certificate (not any private key) in `/config/ams_mqtt_ca/` and set
+   `ams_mqtt_ca_file: your-ca.pem`. This does not require mounting HA's SSL key directory.
    The bridge requires TLS 1.2+ and verifies certificate identity. No insecure TLS fallback.
    Do not commit credentials. Leave the host empty to disable this optional bridge.
 3. Restart the add-on. MQTT discovery must be enabled (default). Four MQTT
