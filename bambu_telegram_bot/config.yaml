@@ -1,5 +1,5 @@
 name: "BambuBuddy"
-version: "2.0.31"
+version: "2.1.0"
 slug: "bambu_telegram_monitor"
 description: "Monitors Bambu Lab A1/P1/X1 printers and sends Telegram notifications. Supports Spoolman, HA camera, light control, and remote print management."
 url: "https://github.com/raziel6453/bambu_telegram_bot"
@@ -14,7 +14,7 @@ ports:
 ports_description:
   8765/tcp: "OctoEverywhere LAN webhooks (optional; same-host add-ons use internal DNS)"
 map:
-  - config:rw
+  - share:ro
 options:
   printer_ip: "192.168.1.50"
   printer_serial: "01P00A123456789"
@@ -45,10 +45,10 @@ options:
 schema:
   printer_ip: str
   printer_serial: str
-  printer_password: str
+  printer_password: password
   bambu_username: str
   bambu_password: password
-  telegram_token: str
+  telegram_token: password
   telegram_chat_id: str
   spoolman_url: str?
   ams_mqtt_host: str?
