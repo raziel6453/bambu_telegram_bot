@@ -16,7 +16,7 @@ class FilamentAccountingTest(unittest.TestCase):
         self.mapping = {"0": 41, "1": 42, "2": 43, "3": 44}
         self.env = {
             "_diagnostics": Mock(), "_pause_reason": Mock(),
-            "datetime": datetime, "timedelta": timedelta, "JERUSALEM": timezone.utc,
+            "datetime": datetime, "timedelta": timedelta, "LOCAL_TZ": timezone.utc,
             "json": json, "threading": Mock(), "time": Mock(), "log": Mock(),
             "_lock": threading.Lock(), "_status_event": threading.Event(),
             "HA_AVAILABLE": True, "SPOOLMAN_URL": "http://spoolman.invalid",

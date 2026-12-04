@@ -1,5 +1,5 @@
 name: "BambuBuddy"
-version: "2.2.1"
+version: "2.3.0"
 slug: "bambu_telegram_monitor"
 description: "Monitors Bambu Lab A1/P1/X1 printers and sends Telegram notifications. Supports Spoolman, HA camera, light control, and remote print management."
 url: "https://github.com/raziel6453/bambu_telegram_bot"
@@ -43,6 +43,7 @@ options:
   low_stock_threshold: 100
   opened_field: "opened"
   language: "he"
+  timezone: "Asia/Jerusalem"
 schema:
   printer_ip: str
   printer_serial: str
@@ -71,3 +72,4 @@ schema:
   low_stock_threshold: int?
   opened_field: str?
   language: "list(he|en)"
+  timezone: str?

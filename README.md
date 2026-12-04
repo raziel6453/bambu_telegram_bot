@@ -16,11 +16,11 @@ A Telegram bot that monitors your **Bambu Lab 3D printer** (A1 / P1 / X1 series)
 - 📋 **Print history** — every completed print is logged; view the last 10 with `/history`.
 - 🧵 **Spoolman integration** — auto-deducts usage on completion, alerts when a spool runs low, and creates new spools on demand.
 - 🆕 **AMS filament detection** — notifies you when a new spool is loaded and helps register it in Spoolman.
-- 🔍 **Live status** — `/status` polls in real-time with weight, Spoolman stock, accurate ETAs (Jerusalem TZ), and a snapshot.
+- 🔍 **Live status** — `/status` polls in real-time with weight, Spoolman stock, accurate ETAs in your local time zone, and a snapshot.
 - ⚖️ **Auto HA Discovery** — auto-detects Home Assistant weight sensor, camera, and light entities dynamically.
 - 💡 **Light control** — `/light` toggles your printer lamp (via HA integration).
 - 🌐 **Multi-language** — Hebrew (`he`) and English (`en`).
-- 🕒 **Israel local time** — finish times, camera timestamps and new history entries follow `Asia/Jerusalem`, including automatic summer/winter changes. Standalone Python installations need a system timezone database or the Python `tzdata` package; Docker includes it.
+- 🕒 **Local time** — finish times, camera timestamps and new history entries follow the `timezone` option (an IANA name such as `Europe/London`; default `Asia/Jerusalem`), including automatic summer/winter changes. Standalone Python installations need a system timezone database or the Python `tzdata` package; Docker includes it.
 - 🐳 **Docker-ready** — runs seamlessly as a Home Assistant add-on or standalone Python script.
 
 ---
@@ -259,6 +259,7 @@ reading or a live spool balance. Existing completed prints are not backfilled.
 | `telegram_token` | ✅ | Telegram bot token |
 | `telegram_chat_id` | ✅ | Your Telegram chat ID |
 | `language` | | `he` or `en` (default: `he`) |
+| `timezone` | | IANA time zone, e.g. `Europe/London` (default: `Asia/Jerusalem`) |
 | `spoolman_url` | | Spoolman base URL |
 | `low_stock_threshold` | | Alert below this many grams (default: `100`) |
 | `ha_camera_entity` | | HA camera entity ID (auto-discovered if blank) |
@@ -595,3 +596,7 @@ images to a separate AI analysis API. See the official
 [LAN webhook setup](https://docs.octoeverywhere.com/webhook-notifications/setup/),
 [event list](https://docs.octoeverywhere.com/webhook-notifications/event-types/), and
 [payload format](https://docs.octoeverywhere.com/webhook-notifications/json-payload-format/).
+
+## License
+
+MIT, see [LICENSE](LICENSE).

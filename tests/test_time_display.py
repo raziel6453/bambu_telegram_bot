@@ -1,4 +1,4 @@
-"""Israel time and finish estimates, including clocks changing mid-print."""
+"""Local time and finish estimates, including clocks changing mid-print."""
 import ast
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -15,15 +15,15 @@ class TimeDisplayTest(unittest.TestCase):
                     "_ha_sensor": Mock(return_value=None)}
         source = Path(__file__).resolve().parents[1] / "bambu_telegram_bot/bambu_monitor.py"
         nodes = [node for node in ast.parse(source.read_text()).body
-                 if (isinstance(node, ast.FunctionDef) and node.name == "finish_time")
-                 or (isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "JERUSALEM" for t in node.targets))]
+                 if (isinstance(node, ast.FunctionDef) and node.name in ("finish_time", "local_timezone"))]
         exec(compile(ast.Module(body=nodes, type_ignores=[]), str(source), "exec"), self.env)
+        self.env["LOCAL_TZ"] = self.env["local_timezone"](None)  # default
 
     def now(self, iso):
         self.env["datetime"].now.return_value = datetime.fromisoformat(iso).replace(tzinfo=timezone.utc)
 
     def test_display_zone_uses_winter_and_summer_offsets(self):
-        zone = self.env["JERUSALEM"]
+        zone = self.env["LOCAL_TZ"]
         self.assertEqual(datetime(2026, 11, 14, tzinfo=zone).utcoffset(), timedelta(hours=2))
         self.assertEqual(datetime(2026, 7, 14, tzinfo=zone).utcoffset(), timedelta(hours=3))
 
@@ -32,6 +32,16 @@ class TimeDisplayTest(unittest.TestCase):
             self.now(date)
             self.assertEqual(self.env["finish_time"](60), expected)
             self.env["datetime"].now.assert_called_with(timezone.utc)
+
+    def test_timezone_option_and_bad_values(self):
+        make = self.env["local_timezone"]
+        self.assertEqual(make("Europe/London").key, "Europe/London")
+        self.assertEqual(make(" America/New_York ").key, "America/New_York")
+        for bad in ("", None, "Mars/Base", "../etc/passwd", 5):
+            self.assertEqual(make(bad).key, "Asia/Jerusalem", bad)
+        self.env["LOCAL_TZ"] = make("Europe/London")
+        self.now("2026-11-14T12:00:00")
+        self.assertEqual(self.env["finish_time"](60), "13:00")
 
     def test_print_crossing_spring_clock_change_uses_elapsed_minutes(self):
         self.now("2026-03-26T23:30:00")  # 01:30 Israel, before the skipped hour.
