@@ -313,7 +313,8 @@ class BotHandlersTest(unittest.TestCase):
                     "tg_send": Mock(), "telebot": Mock()}
         self.env["time"] = SimpleNamespace(monotonic=lambda: 1000)
         self.env["_octo_notifications"].setup_values.return_value = ("http://addon:8765/octoeverywhere", "test-private-key")
-        names = {"t", "chat_ok", "cmd_octo", "_notify_pause", "_send_octo_notification", "cmd_status", "_gadget_status_text"}
+        names = {"t", "chat_ok", "cmd_octo", "_notify_pause", "_send_octo_notification", "cmd_status", "_gadget_status_text",
+                 "_light_warning"}
         self.env.update({"_lock": threading.Lock(), "_status_event": Mock(), "request_pushall": Mock(),
                          "SPOOLMAN_URL": "", "smart_remaining": lambda: 10, "fmt_mins": str,
                          "finish_time": str, "ha_light_state": lambda: ("off", None),
@@ -328,7 +329,8 @@ class BotHandlersTest(unittest.TestCase):
             if isinstance(node, ast.FunctionDef) and node.name in names:
                 node.decorator_list = []
                 nodes.append(node)
-            elif isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "STRINGS" for t in node.targets):
+            elif isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id in ("STRINGS", "GADGET_ALERT_MAX_AGE")
+                                                      for t in node.targets):
                 nodes.append(node)
         exec(compile(ast.Module(body=nodes, type_ignores=[]), str(source), "exec"), self.env)
 

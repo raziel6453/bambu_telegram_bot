@@ -23,6 +23,7 @@ class EarlyLayerNotificationsTest(unittest.TestCase):
             'fmt_mins': lambda n: f'{n}m', 'finish_time': lambda n: '12:40', 'tg_photo': Mock(),
             '_save_json': lambda path, value: self.saved.update(value),
             '_load_json': lambda path, default: dict(self.saved),
+            '_auto_light': lambda turn_on: None,
         }
         source = Path(__file__).resolve().parents[1] / 'bambu_telegram_bot/bambu_monitor.py'
         names = {'t', 'on_message', '_on_print_start', '_on_reconnect_recovery',

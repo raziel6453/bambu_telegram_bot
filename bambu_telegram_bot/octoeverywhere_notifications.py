@@ -238,10 +238,14 @@ class NotificationRelay:
         pause_key = self._pause_key(code, event["FileName"]) if event_type == 12 else None
         return self._enqueue(event_key, event, pause_key, delay=3 if event_type == 12 else 0)
 
-    def gadget_status(self, language):
+    def gadget_status(self, language, max_age=None):
+        """Last received alert; with max_age (seconds), older alerts are left out."""
         he = language == "he"
         with self.lock:
             record = dict(self.state.get("last_gadget") or {})
+        if record and max_age is not None and self.clock() - record["received"] > max_age:
+            return ("🤖 Gadget: אין התראות ב-24 השעות האחרונות." if he
+                    else "🤖 Gadget: no alerts in the last 24 hours.")
         if not record:
             return ("🤖 Gadget: עדיין לא התקבלה התראה. מצב הניטור אינו ידוע."
                     if he else "🤖 Gadget: no alert received yet. Monitoring status is unknown.")
