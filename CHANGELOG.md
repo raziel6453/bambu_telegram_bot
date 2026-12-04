@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.2.0
+
+- `/opened` (and **Spools → Open rolls**): how many rolls are open and which,
+  least remaining first, with counts of sealed and unmarked rolls. Reads the
+  Spoolman Boolean extra field `opened` (option `opened_field`); read-only.
+
 ## 2.1.2
 
 - Colour emoji and names now use the closest colour family to the Spoolman
