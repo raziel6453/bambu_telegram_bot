@@ -29,7 +29,7 @@ _gadget_guard = None
 _gadget_api = None
 _ams_ha_sync = None
 
-VERSION = "2.3.0"
+VERSION = "2.3.1"
 
 # ── Dependencies ──────────────────────────────────────────────────────────────
 try:
@@ -2020,6 +2020,31 @@ def cmd_pause(message):
             return
     bot.reply_to(message, t("ctrl_pause"))
     printer_cmd({"command": "pause"})
+
+
+@bot.message_handler(commands=["rfid"])
+def cmd_rfid(message):
+    """Experimental: ask the AMS to re-read one slot's RFID tag (no heating, no loading)."""
+    if not chat_ok(message):
+        return
+    he = LANGUAGE == "he"
+    parts = (message.text or "").split()
+    if len(parts) != 2 or parts[1] not in ("1", "2", "3", "4"):
+        bot.reply_to(message, "שימוש: /rfid <סלוט 1-4>" if he else "Usage: /rfid <slot 1-4>")
+        return
+    slot = int(parts[1])
+    blocked = _mapping_block_reason()  # same idle check as slot mapping
+    if blocked:
+        bot.reply_to(message, "❌ רק כשהמדפסת לא מדפיסה ומחוברת." if he
+                     else "❌ Only while the printer is connected and not printing.")
+        return
+    sent = printer_cmd({"command": "ams_get_rfid", "ams_id": 0, "slot_id": slot - 1})
+    log.info("RFID re-read requested for AMS slot %s (sent=%s)", slot, sent)
+    if not sent:
+        bot.reply_to(message, "❌ הפקודה לא נשלחה למדפסת." if he else "❌ Could not send the command to the printer.")
+        return
+    bot.reply_to(message, f"🔄 נשלחה בקשת קריאת RFID לסלוט {slot}. בדוק אם הגליל מסתובב." if he
+                 else f"🔄 Asked the AMS to re-read slot {slot}'s RFID. Check whether the spool turns.")
 
 
 @bot.message_handler(commands=["resume"])

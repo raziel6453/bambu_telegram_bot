@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.3.1
+
+- Experimental `/rfid <slot>`: asks the AMS to re-read a slot's RFID tag
+  (only while idle; no heating or loading). Not in the menus.
+
 ## 2.3.0
 
 - New `timezone` option (IANA name, default `Asia/Jerusalem`) for finish
