@@ -40,13 +40,14 @@ class OpenedReportTest(unittest.TestCase):
         self.assertEqual(lines[0], "🔓 Open rolls: 3 · 0.56 kg")
         self.assertEqual(lines[1:4], ["#2 🔴 Brand PLA 2 · 64 g", "#1 🔴 Brand PLA 1 · 500 g",
                                       "#7 🔴 Brand PLA 7 · weight unknown"])
-        self.assertIn("Sealed: 1 · Not marked: 1", text)
+        self.assertTrue(text.endswith("🔒 Sealed: 2"))  # unmarked counts as sealed
         self.assertNotIn("#5", text)
         self.assertNotIn("#6", text)
 
     def test_hebrew_and_no_marks_yet(self):
         self.assertIn("גלילים פתוחים: 1", opened_report([spool(1, 10, "true")], "opened", "he", color_emoji))
-        self.assertIn("No roll is marked", opened_report([spool(1, 10)], "opened", "en", color_emoji))
+        self.assertEqual(opened_report([spool(1, 10)], "opened", "en", color_emoji),
+                         "🔓 Open rolls: 0 · 0.00 kg\nNo open rolls.\n\n🔒 Sealed: 1")
         self.assertIn("No open rolls.", opened_report([spool(1, 10, "false")], "opened", "en", color_emoji))
 
     def test_command_is_read_only_and_reports_outages(self):

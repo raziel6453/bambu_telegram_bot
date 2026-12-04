@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.2.1
+
+- `/opened` counts rolls without an opened value as sealed.
+
 ## 2.2.0
 
 - `/opened` (and **Spools → Open rolls**): how many rolls are open and which,

@@ -143,16 +143,11 @@ def opened_report(spools, key, language, emoji):
               and (s.get("remaining_weight") is None or s.get("remaining_weight") > 0)]
     states = [(s, opened_value(s, key)) for s in active]
     opened = [s for s, v in states if v is True]
-    sealed = sum(v is False for _, v in states)
-    unset = sum(v is None for _, v in states)
+    # A roll nobody marked as opened is treated as sealed.
+    sealed = len(states) - len(opened)
     grams = lambda s: s.get("remaining_weight")
     opened.sort(key=lambda s: (grams(s) is None, grams(s) or 0, s.get("id", 0)))
     total = sum(grams(s) or 0 for s in opened) / 1000
-    if not opened and not sealed:
-        return ("אף גליל עוד לא סומן כפתוח או סגור. אפשר לסמן בכרטיס המלאי ב-Home Assistant או ב-Spoolman "
-                f"(שדה extra בשם {key})." if he else
-                "No roll is marked opened or sealed yet. Mark them in the Home Assistant inventory card "
-                f"or in Spoolman (extra field '{key}').")
     lines = [f"🔓 גלילים פתוחים: {len(opened)} · {total:.2f} kg" if he
              else f"🔓 Open rolls: {len(opened)} · {total:.2f} kg"]
     for s in opened:
@@ -162,6 +157,5 @@ def opened_report(spools, key, language, emoji):
         lines.append(f"#{s.get('id')} {emoji(filament_hex(f))} {name or '?'} · {weight}")
     if not opened:
         lines.append("אין גלילים פתוחים." if he else "No open rolls.")
-    lines.append(f"\n🔒 סגורים: {sealed} · ללא סימון: {unset}" if he
-                 else f"\n🔒 Sealed: {sealed} · Not marked: {unset}")
+    lines.append(f"\n🔒 סגורים: {sealed}" if he else f"\n🔒 Sealed: {sealed}")
     return "\n".join(lines)

@@ -29,7 +29,7 @@ _gadget_guard = None
 _gadget_api = None
 _ams_ha_sync = None
 
-VERSION = "2.2.0"
+VERSION = "2.2.1"
 
 # ── Dependencies ──────────────────────────────────────────────────────────────
 try:
