@@ -29,7 +29,7 @@ _gadget_guard = None
 _gadget_api = None
 _ams_ha_sync = None
 
-VERSION = "2.3.1"
+VERSION = "2.4.0"
 
 # ── Dependencies ──────────────────────────────────────────────────────────────
 try:
@@ -1308,10 +1308,12 @@ def on_message(client, userdata, msg):
             if "layer_num" not in print_data:
                 _state["layer_num"] = 0  # Do not inherit the previous job's last layer.
             _on_print_start(mc_percent, mc_remaining, filename, new_weight)
+            _auto_light(True)
 
         elif gcode_state == "RUNNING" and not was_printing:
             # Bot restarted while printer was already printing — recover silently
             _on_reconnect_recovery(mc_percent, mc_remaining)
+            _auto_light(True)
 
         elif gcode_state == "RUNNING" and was_printing:
             # Progress milestones: 25%, 50%, 75%
@@ -1338,6 +1340,9 @@ def on_message(client, userdata, msg):
 
         elif gcode_state == "RUNNING" and prev_state == "PAUSE":
             tg_send(t("print_resumed", filename=filename or "–"))
+
+        if gcode_state in ("FINISH", "FAILED", "IDLE") and _state.get("auto_light"):
+            _auto_light(False)
 
         if gcode_state == "PAUSE" and prev_state == "PAUSE" and _pause_reason.code and _pause_reason.announced is not None and _pause_reason.announced != _pause_reason.code:
             _notify_pause("⏸️ 🔎 " + _pause_reason.describe(LANGUAGE, _state.get("tray_now")))
@@ -1625,6 +1630,46 @@ def cb_menu(call):
 
 
 
+GADGET_ALERT_MAX_AGE = 24 * 3600  # older webhook alerts are not shown in /status
+
+
+def _auto_light_enabled():
+    return bool(HA_AVAILABLE and options.get("gadget_api_enabled", False)
+                and options.get("gadget_auto_light", True))
+
+
+def _auto_light(turn_on):
+    """Light on at print start for camera checks; off at the end only if the bot turned it on."""
+    if not _auto_light_enabled():
+        return
+    # Called from on_message, which already holds _lock (not reentrant): only
+    # the background thread below may take it.
+    if not turn_on and not _state.pop("auto_light", False):
+        return
+
+    def run():
+        state, eid = ha_light_state()
+        if not eid:
+            return
+        if turn_on:
+            if state == "off" and not ha_light_set(eid, "on"):
+                with _lock:
+                    _state["auto_light"] = True
+                log.info("Chamber light turned on for Gadget camera checks")
+        elif state == "on" and not ha_light_set(eid, "off"):
+            log.info("Chamber light turned off after print")
+
+    threading.Thread(target=run, daemon=True).start()
+
+
+def _light_warning(light_state, gcode):
+    """Camera checks in the dark are unreliable; say so in /status."""
+    if not options.get("gadget_api_enabled", False) or gcode != "RUNNING" or light_state != "off":
+        return ""
+    return ("\n⚠️ המנורה כבויה: זיהוי הכשלים של Gadget לא אמין בחושך." if LANGUAGE == "he"
+            else "\n⚠️ Light is off: Gadget failure detection is unreliable in the dark.")
+
+
 def _gadget_status_text():
     if options.get("gadget_api_enabled", False):
         if _gadget_api:
@@ -1632,7 +1677,10 @@ def _gadget_status_text():
         return ("🤖 Gadget API לא פעיל. בדוק gadget_api_key ואת לוג התוסף." if LANGUAGE == "he"
                 else "🤖 Gadget API inactive. Check gadget_api_key and add-on logs.")
     if _octo_notifications:
-        return _octo_notifications.gadget_status(LANGUAGE)
+        # Webhook alerts are history only; say plainly that nothing checks the camera.
+        off = ("📷 בדיקות מצלמה חיות כבויות (gadget_api_enabled)." if LANGUAGE == "he"
+               else "📷 Live camera checks are off (gadget_api_enabled).")
+        return _octo_notifications.gadget_status(LANGUAGE, max_age=GADGET_ALERT_MAX_AGE) + "\n" + off
     if options.get("octoeverywhere_notifications", False):
         return ("🤖 Gadget: מקלט ההתראות אינו זמין. בדוק /octo." if LANGUAGE == "he"
                 else "🤖 Gadget: notification receiver unavailable. Check /octo.")
@@ -1676,6 +1724,7 @@ def cmd_status(message):
 
         # Light status string
         light_str = ""
+        lstate = None
         if HA_AVAILABLE:
             lstate, _ = ha_light_state()
             light_str = "\n" + (t("light_on") if lstate == "on" else t("light_off"))
@@ -1729,6 +1778,7 @@ def cmd_status(message):
                 res = t("status_idle", light=light_str)
 
         res += "\n\n" + _gadget_status_text()
+        res += _light_warning(lstate, gcode)
 
         # Send with photo if HA camera is available
         if HA_AVAILABLE:

@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.4.0
+
+- With direct Gadget checks enabled, the chamber light turns on when a print
+  starts (or the bot rejoins one) and off at the end, only if the bot turned
+  it on. Option `gadget_auto_light`, default on. `/status` warns when the light
+  is off during a monitored print.
+- `/status` hides webhook Gadget alerts older than 24 hours and says when live
+  camera checks are off.
+
 ## 2.3.1
 
 - Experimental `/rfid <slot>`: asks the AMS to re-read a slot's RFID tag

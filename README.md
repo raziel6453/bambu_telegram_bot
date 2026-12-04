@@ -266,6 +266,7 @@ reading or a live spool balance. Existing completed prints are not backfilled.
 | `octoeverywhere_notifications` | | Enable the authenticated local OctoEverywhere notification receiver (default: `false`) |
 | `gadget_api_enabled` | | Enable direct camera inspections through Gadget API (default: `false`) |
 | `gadget_api_key` | | Private Gadget API key; password field, required for direct inspections |
+| `gadget_auto_light` | | With direct Gadget checks on: turn the chamber light on when a print starts and off at the end if the bot turned it on (default: `true`) |
 | `gadget_interval_seconds` | | Inspection delay, default `20` seconds; range 20–3600; respects a larger server minimum |
 | `ha_light_entity` | | HA light entity ID (auto-discovered if blank) |
 | `ha_weight_entity` | | HA weight sensor entity ID (auto-discovered if blank) |
