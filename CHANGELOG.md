@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.3.0
+
+- New `timezone` option (IANA name, default `Asia/Jerusalem`) for finish
+  times, camera timestamps and history. Unknown names fall back to the default.
+- MIT license.
+
 ## 2.2.1
 
 - `/opened` counts rolls without an opened value as sealed.

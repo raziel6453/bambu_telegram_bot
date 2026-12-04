@@ -29,7 +29,7 @@ _gadget_guard = None
 _gadget_api = None
 _ams_ha_sync = None
 
-VERSION = "2.2.1"
+VERSION = "2.3.0"
 
 # ── Dependencies ──────────────────────────────────────────────────────────────
 try:
@@ -102,7 +102,16 @@ SPOOLMAN_MAPPING_FILE = os.path.join(DATA_DIR, "spoolman_mapping.json")
 PRINT_HISTORY_FILE    = os.path.join(DATA_DIR, "print_history.json")
 STATE_FILE            = os.path.join(DATA_DIR, "persist_state.json")
 
-JERUSALEM = ZoneInfo("Asia/Jerusalem")
+def local_timezone(name):
+    """IANA time zone from the options (default Asia/Jerusalem); a bad name falls back."""
+    try:
+        return ZoneInfo(str(name or "Asia/Jerusalem").strip())
+    except (ValueError, KeyError, OSError):
+        print(f"Unknown timezone {name!r}; using Asia/Jerusalem", flush=True)
+        return ZoneInfo("Asia/Jerusalem")
+
+
+LOCAL_TZ = local_timezone(options.get("timezone"))
 
 # ── Validation ────────────────────────────────────────────────────────────────
 if not options:
@@ -411,7 +420,7 @@ def fmt_duration(secs: float) -> str:
 
 
 def finish_time(remaining_mins: int) -> str:
-    """Returns HH:MM finish time in Jerusalem timezone."""
+    """Returns HH:MM finish time in the configured local time zone."""
     # Priority 1: HA end_time sensor
     if HA_AVAILABLE:
         we = _ha_weight_entity()
@@ -422,13 +431,13 @@ def finish_time(remaining_mins: int) -> str:
                 try:
                     dt = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
                     if dt.tzinfo is not None:
-                        return dt.astimezone(JERUSALEM).strftime("%H:%M")
+                        return dt.astimezone(LOCAL_TZ).strftime("%H:%M")
                 except Exception:
                     pass
     if remaining_mins <= 0:
         return "–"
     # Remaining minutes are elapsed time; add in UTC across DST transitions.
-    return (datetime.now(timezone.utc) + timedelta(minutes=remaining_mins)).astimezone(JERUSALEM).strftime("%H:%M")
+    return (datetime.now(timezone.utc) + timedelta(minutes=remaining_mins)).astimezone(LOCAL_TZ).strftime("%H:%M")
 
 
 # ── JSON Persistence ──────────────────────────────────────────────────────────
@@ -1154,7 +1163,7 @@ def _on_print_finish(filename, weight):
     _state["filament_used"] = None
     
     _add_history({
-        "date":        datetime.now(JERUSALEM).strftime("%Y-%m-%d %H:%M"),
+        "date":        datetime.now(LOCAL_TZ).strftime("%Y-%m-%d %H:%M"),
         "filename":    filename or "Unknown",
         "duration":    dur or "–",
         "grams":       weight,
@@ -1962,7 +1971,7 @@ def cmd_cam(message):
         bot.reply_to(message, err)
         return
     try:
-        ts = datetime.now(JERUSALEM).strftime("%H:%M:%S")
+        ts = datetime.now(LOCAL_TZ).strftime("%H:%M:%S")
         bot.send_photo(message.chat.id, img, caption=t("cam_ok", time=ts))
     except Exception as e:
         bot.reply_to(message, t("cam_error", error=str(e)))
