@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.4.1
+
+- Removed the experimental `/rfid` command: the A1 accepts `ams_get_rfid`
+  but does not turn the spool, so it had no effect.
+
 ## 2.4.0
 
 - With direct Gadget checks enabled, the chamber light turns on when a print
