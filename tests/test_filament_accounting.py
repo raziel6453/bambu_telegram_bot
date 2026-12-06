@@ -15,6 +15,7 @@ class FilamentAccountingTest(unittest.TestCase):
     def setUp(self):
         self.mapping = {"0": 41, "1": 42, "2": 43, "3": 44}
         self.env = {
+            "_command_guard": __import__("types").SimpleNamespace(blocked=False, sent_command=lambda c: None, observe=lambda d: [], state_changed=lambda g: None), "PRINTER_CONTROL": True, "_remind_printer_slot": lambda slot, spool: None,
             "_diagnostics": Mock(), "_pause_reason": Mock(),
             "datetime": datetime, "timedelta": timedelta, "LOCAL_TZ": timezone.utc,
             "json": json, "threading": Mock(), "time": Mock(), "log": Mock(),

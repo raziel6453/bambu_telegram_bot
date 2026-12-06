@@ -24,6 +24,7 @@ class MappingTest(unittest.TestCase):
         self.path = Path(self.temp.name) / "mapping.json"
         self.path.write_text('{"0":41}')
         self.env = {
+            "_command_guard": __import__("types").SimpleNamespace(blocked=False, sent_command=lambda c: None, observe=lambda d: [], state_changed=lambda g: None), "PRINTER_CONTROL": True, "_remind_printer_slot": lambda slot, spool: None,
             "os": os, "json": json, "SPOOLMAN_MAPPING_FILE": str(self.path),
             "read_mapping": read_mapping, "write_json_atomic": write_json_atomic,
             "request_pushall": Mock(),

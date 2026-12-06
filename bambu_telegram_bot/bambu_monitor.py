@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 from copy import copy
 from spool_wizard import SpoolWizard
 from spool_display import (slot_keyboard, spool_description, split_messages, color_emoji, color_name,
-                           filament_hex, opened_report)
+                           filament_hex, opened_report, printer_slot_reminder)
 from inventory_share import start_inventory_share
 from printer_diagnostics import PrinterDiagnostics
 from pause_reason import PauseReason
@@ -20,6 +20,7 @@ from gadget_api import GadgetAPI
 from telegram_menu import command_entries, menu_view
 from ams_ha_sync import AMSHASync, bridge_id
 from mapping_store import read_mapping, write_json_atomic
+from command_guard import CommandGuard
 
 _pause_reason = PauseReason()
 
@@ -29,7 +30,7 @@ _gadget_guard = None
 _gadget_api = None
 _ams_ha_sync = None
 
-VERSION = "2.4.1"
+VERSION = "2.5.0"
 
 # ── Dependencies ──────────────────────────────────────────────────────────────
 try:
@@ -91,6 +92,9 @@ HA_LIGHT_ENTITY  = options.get("ha_light_entity", "").strip()
 HA_WEIGHT_ENTITY = options.get("ha_weight_entity", "").strip()
 LOW_STOCK_THRESH = int(options.get("low_stock_threshold", 100))
 OPENED_FIELD     = str(options.get("opened_field") or "opened").strip()
+# Bambu firmware rejects unsigned pause/resume/cancel unless LAN Only + Developer
+# Mode is on, so printer control is off unless the user enables it.
+PRINTER_CONTROL  = options.get("printer_control", False) is True
 if not re.fullmatch(r"[A-Za-z0-9_]+", OPENED_FIELD):
     OPENED_FIELD = "opened"
 
@@ -253,10 +257,6 @@ STRINGS = {
             "/cam — צילום חי\n\n"
             "/octo — חיבור התראות OctoEverywhere\n"
             "/gadgetretry — ניסיון Gadget נוסף אחרי תיקון תקלה או חידוש מכסה\n\n"
-            "⚡ <b>שליטה מרחוק</b>\n"
-            "/pause — עצירת הדפסה\n"
-            "/resume — המשך הדפסה\n"
-            "/cancel — ביטול הדפסה (עם אישור)\n\n"
             "📦 <b>Spoolman</b>\n"
             "/spools — רשימת ספולים\n"
             "/opened — כמה גלילים פתוחים ואילו\n"
@@ -369,10 +369,6 @@ STRINGS = {
             "/cam — Live snapshot (requires HA)\n\n"
             "/octo — Set up OctoEverywhere alerts\n"
             "/gadgetretry — Retry Gadget after fixing account/quota issues\n\n"
-            "⚡ <b>Remote Control</b>\n"
-            "/pause — Pause current print\n"
-            "/resume — Resume paused print\n"
-            "/cancel — Cancel print (asks confirmation)\n\n"
             "📦 <b>Spoolman</b>\n"
             "/spools — List inventory\n"
             "/opened — How many rolls are open, and which\n"
@@ -916,8 +912,34 @@ def request_pushall():
     log.info("Sent pushall request")
 
 
+_command_guard = CommandGuard()
+
+
 def printer_cmd(cmd: dict) -> bool:
-    return _mqtt_publish({"print": {"sequence_id": "0", **cmd}})
+    sent = _mqtt_publish({"print": {"sequence_id": "0", **cmd}})
+    if sent and cmd.get("command"):
+        _command_guard.sent_command(cmd["command"])
+    return sent
+
+
+def _rejected_text(command):
+    names = {"pause": ("pause", "עצירה"), "resume": ("resume", "המשך"), "stop": ("cancel", "ביטול")}
+    en, he = names.get(command, (command, command))
+    if LANGUAGE == "he":
+        return (f"⛔ המדפסת דחתה את פקודת ה{he} מהבוט (MQTT command verification failed, "
+                "HMS 0500-0500-0001-0007). במצב ענן המדפסת מקבלת פקודות רק מאפליקציות של Bambu: "
+                "השתמש ב-Bambu Handy. כדי לאפשר שליטה מהבוט צריך LAN Only + Developer Mode.")
+    return (f"⛔ The printer rejected the bot's {en} command (MQTT command verification failed, "
+            "HMS 0500-0500-0001-0007). In cloud mode it only accepts commands from Bambu apps: "
+            "use Bambu Handy. Bot control needs LAN Only + Developer Mode.")
+
+
+def _control_warning():
+    """Said before sending, when the printer already refused bot commands."""
+    if not _command_guard.blocked:
+        return ""
+    return ("\n⚠️ המדפסת דחתה קודם פקודות מהבוט; אם זה ייכשל שוב, השתמש ב-Bambu Handy." if LANGUAGE == "he"
+            else "\n⚠️ The printer refused bot commands earlier; if this fails again, use Bambu Handy.")
 
 
 def _gadget_printer_state():
@@ -943,8 +965,14 @@ def _gadget_pause(job):
         current = _gadget_printer_state()
         if not current["fresh"] or current["job"] != job or current["state"] != "RUNNING":
             return False
+        if _command_guard.blocked or not PRINTER_CONTROL:
+            # Without control the printer rejects it; retrying would only flash
+            # errors on its screen. The alert asks the user to pause in Handy.
+            return "blocked"
         result = _mqtt_client.publish(f"device/{PRINTER_SERIAL}/request", json.dumps(
             {"print": {"sequence_id": "0", "command": "pause"}}))
+        if result.rc == 0:
+            _command_guard.sent_command("pause")
         return result.rc == 0  # Broker enqueue success only, not printer confirmation.
 
 
@@ -1236,6 +1264,10 @@ def on_message(client, userdata, msg):
     if not print_data:
         return
 
+    for command in _command_guard.observe(print_data):
+        log.warning("Printer rejected the %s command (MQTT verification)", command)
+        tg_send(_rejected_text(command))
+
     with _lock:
         _status_event.set()
         _state["_last_print_report"] = time.monotonic()
@@ -1284,6 +1316,8 @@ def on_message(client, userdata, msg):
 
         prev_state   = _state["gcode_state"]
         was_printing = _state["printing"]
+        if gcode_state != prev_state:
+            _command_guard.state_changed(gcode_state)
         _pause_reason.update(print_data, gcode_state, prev_state)
 
         if "filament_used" in print_data:
@@ -1495,7 +1529,22 @@ def _save_spool_mapping(slot, spool_id):
         except Exception as error:
             # The assignment is saved; the periodic refresh will republish it.
             log.warning("AMS HA publish failed (%s)", type(error).__name__)
+    if spool_id:
+        _remind_printer_slot(slot, spool)
     return None
+
+
+def _remind_printer_slot(slot, spool):
+    """Bambu apps show the printer's own slot setting, which the bot cannot
+    change in cloud mode: remind in Telegram when it differs from the spool."""
+    try:
+        with _lock:
+            tray = dict(_ams_state.get(str(slot - 1), {}))
+        text = printer_slot_reminder(slot, spool, tray, LANGUAGE)
+        if text:
+            tg_send(text)
+    except Exception as error:
+        log.warning("Slot reminder failed (%s)", type(error).__name__)
 
 
 def _assigned_message(slot, spool_id):
@@ -1566,7 +1615,7 @@ def _clear_menu_inputs(message):
 def _show_menu(message, page="main", edit=False):
     with _lock:
         gcode = _state.get("gcode_state", "")
-    title, keyboard = menu_view(telebot.types, LANGUAGE, page, gcode)
+    title, keyboard = menu_view(telebot.types, LANGUAGE, page, gcode, control=PRINTER_CONTROL)
     if edit:
         try:
             bot.edit_message_text(title, message.chat.id, message.message_id,
@@ -1590,7 +1639,12 @@ def cmd_help(message):
 def cmd_commands(message):
     if not chat_ok(message):
         return
-    bot.reply_to(message, t("help"), parse_mode="HTML")
+    text = t("help")
+    if PRINTER_CONTROL:
+        text += ("\n\n⚡ <b>שליטה מרחוק</b>\n/pause — עצירת הדפסה\n/resume — המשך הדפסה\n/cancel — ביטול הדפסה (עם אישור)"
+                 if LANGUAGE == "he" else
+                 "\n\n⚡ <b>Remote Control</b>\n/pause — Pause current print\n/resume — Resume paused print\n/cancel — Cancel print (asks confirmation)")
+    bot.reply_to(message, text, parse_mode="HTML")
 
 
 @bot.callback_query_handler(func=lambda call: call.data.startswith("menu:"))
@@ -2060,15 +2114,25 @@ def cmd_printerinfo(message):
     bot.reply_to(message, _diagnostics.report(fresh), parse_mode=None)
 
 
+def _no_control_text():
+    return ("ℹ️ שליטה בהדפסה (עצירה, המשך, ביטול) זמינה ב-Bambu Handy. "
+            "המדפסת לא מקבלת את הפקודות האלה מהבוט במצב ענן." if LANGUAGE == "he"
+            else "ℹ️ Pause, resume and cancel are available in Bambu Handy. "
+                 "In cloud mode the printer does not accept them from the bot.")
+
+
 @bot.message_handler(commands=["pause"])
 def cmd_pause(message):
     if not chat_ok(message):
+        return
+    if not PRINTER_CONTROL:
+        bot.reply_to(message, _no_control_text())
         return
     with _lock:
         if not _state["printing"]:
             bot.reply_to(message, t("ctrl_not_printing"))
             return
-    bot.reply_to(message, t("ctrl_pause"))
+    bot.reply_to(message, t("ctrl_pause") + _control_warning())
     printer_cmd({"command": "pause"})
 
 
@@ -2076,13 +2140,19 @@ def cmd_pause(message):
 def cmd_resume(message):
     if not chat_ok(message):
         return
-    bot.reply_to(message, t("ctrl_resume"))
+    if not PRINTER_CONTROL:
+        bot.reply_to(message, _no_control_text())
+        return
+    bot.reply_to(message, t("ctrl_resume") + _control_warning())
     printer_cmd({"command": "resume"})
 
 
 @bot.message_handler(commands=["cancel"])
 def cmd_cancel(message):
     if not chat_ok(message):
+        return
+    if not PRINTER_CONTROL:
+        bot.reply_to(message, _no_control_text())
         return
     with _lock:
         if not _state["printing"]:
@@ -2101,8 +2171,10 @@ def cb_cancel(call):
     if str(call.message.chat.id) != TELEGRAM_CHAT_ID:
         return
     bot.answer_callback_query(call.id)
-    if call.data == "cancel_yes":
-        bot.edit_message_text(t("ctrl_cancel_yes"), call.message.chat.id, call.message.message_id)
+    if call.data == "cancel_yes" and not PRINTER_CONTROL:
+        bot.edit_message_text(_no_control_text(), call.message.chat.id, call.message.message_id)
+    elif call.data == "cancel_yes":
+        bot.edit_message_text(t("ctrl_cancel_yes") + _control_warning(), call.message.chat.id, call.message.message_id)
         printer_cmd({"command": "stop"})
     else:
         bot.edit_message_text(t("ctrl_cancel_no"), call.message.chat.id, call.message.message_id)

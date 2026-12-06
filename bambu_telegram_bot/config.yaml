@@ -1,5 +1,5 @@
 name: "BambuBuddy"
-version: "2.4.1"
+version: "2.5.0"
 slug: "bambu_telegram_monitor"
 description: "Monitors Bambu Lab A1/P1/X1 printers and sends Telegram notifications. Supports Spoolman, HA camera, light control, and remote print management."
 url: "https://github.com/raziel6453/bambu_telegram_bot"
@@ -38,6 +38,7 @@ options:
   gadget_api_key: ""
   gadget_interval_seconds: 20
   gadget_auto_light: true
+  printer_control: false
   ha_camera_entity: ""
   ha_light_entity: ""
   ha_weight_entity: ""
@@ -68,6 +69,7 @@ schema:
   gadget_api_key: password?
   gadget_interval_seconds: int(20,3600)?
   gadget_auto_light: bool?
+  printer_control: bool?
   ha_camera_entity: str?
   ha_light_entity: str?
   ha_weight_entity: str?

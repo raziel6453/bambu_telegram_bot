@@ -45,6 +45,7 @@ class AmsNotificationsTest(unittest.TestCase):
             self.mapping.update(value)
         self.bot = Mock()
         self.env = {
+            "_command_guard": __import__("types").SimpleNamespace(blocked=False, sent_command=lambda c: None, observe=lambda d: [], state_changed=lambda g: None), "PRINTER_CONTROL": True, "_remind_printer_slot": lambda slot, spool: None,
             "_diagnostics": Mock(), "_pause_reason": Mock(),
             "_octo_notifications": None,
             "json": json,

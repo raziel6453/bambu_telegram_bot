@@ -64,6 +64,7 @@ class HandlersTest(unittest.TestCase):
     def setUp(self):
         self.bot = Mock()
         self.env = {
+            "_command_guard": __import__("types").SimpleNamespace(blocked=False, sent_command=lambda c: None, observe=lambda d: [], state_changed=lambda g: None), "PRINTER_CONTROL": True, "_remind_printer_slot": lambda slot, spool: None, "_control_warning": lambda: "",
             'bot': self.bot, 'copy': copy, 'log': Mock(), 'LANGUAGE': 'he',
             'TELEGRAM_CHAT_ID': '123', 'telebot': SimpleNamespace(types=TYPES),
             'command_entries': menu.command_entries, 'menu_view': menu.menu_view,

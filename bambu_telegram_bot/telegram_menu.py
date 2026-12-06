@@ -12,7 +12,7 @@ def command_entries(language):
     )]
 
 
-def menu_view(types, language, page='main', gcode=''):
+def menu_view(types, language, page='main', gcode='', control=True):
     he = language == 'he'
     def tr(en, hebrew):
         return hebrew if he else en
@@ -49,12 +49,13 @@ def menu_view(types, language, page='main', gcode=''):
         ]),
     }
     controls = []
-    if gcode == 'RUNNING':
+    # Without printer control (cloud mode), the printer rejects these commands.
+    if control and gcode == 'RUNNING':
         controls.append((tr('⏸️ Pause', '⏸️ השהיה'), 'action:pause'))
-    elif gcode == 'PAUSE':
+    elif control and gcode == 'PAUSE':
         controls.append((tr('▶️ Resume', '▶️ המשך הדפסה'), 'action:resume'))
     controls.append((tr('💡 Light', '💡 תאורה'), 'action:light'))
-    if gcode in ('RUNNING', 'PAUSE', 'PREPARE'):
+    if control and gcode in ('RUNNING', 'PAUSE', 'PREPARE'):
         controls.append((tr('🛑 Cancel print', '🛑 ביטול הדפסה'), 'action:cancel'))
     pages['control'] = (tr('🎛️ Print controls', '🎛️ שליטה בהדפסה'), controls)
     if page not in pages:

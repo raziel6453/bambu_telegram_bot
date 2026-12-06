@@ -3,7 +3,9 @@
 Assign Spoolman spool IDs to AMS Lite slots 1–4 from Telegram or Home Assistant.
 `/data/spoolman_mapping.json` in the add-on is the only source of truth; Home
 Assistant shows what the bot has saved. The feature never writes filament
-settings to the printer and does not change how weight is deducted.
+settings to the printer and does not change how weight is deducted. When the
+printer's own slot setting (shown in Bambu Studio and Handy) differs from the
+assigned spool, the bot sends a Telegram reminder to set it in Handy.
 
 ## How it behaves
 
