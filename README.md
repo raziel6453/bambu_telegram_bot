@@ -10,9 +10,9 @@ A Telegram bot that monitors your **Bambu Lab 3D printer** (A1 / P1 / X1 series)
 - 💾 **State Persistence** — Survives Add-on restarts. Recovers mid-print state silently without duplicate start alerts.
 - 📸 **Camera snapshots** — included on print start, progress milestones (25/50/75%), and completion.
 - 📬 **Smart notifications** — a short start notice, status after layers 1 and 3 finish (when layers 2 and 4 begin), then the existing 25/50/75% milestones, completion, failure, low-filament, and new spool detection. Early status notices include updated weight and time estimates and are saved across restarts. If MQTT skips both early thresholds, only one current status is sent.
-- 🤖 **Direct Gadget API** — inspect the HA camera every 20 seconds during printing, with local pause and acknowledged reminders, independent of webhook quotas.
+- 🤖 **Direct Gadget API** — inspect the HA camera every 20 seconds during printing, with urgent reminders until acknowledged. Automatic pause needs [printer control](#printer-control-and-bambu-cloud-mode).
 - 🚨 **OctoEverywhere alerts** — optional Gadget failure warnings, intervention requests and bed-cooled notices, with duplicate filtering.
-- 🎛️ **Remote control** — pause, resume, and cancel prints directly from Telegram.
+- 🎛️ **Optional printer control** — pause, resume and cancel from Telegram, only for printers in LAN Only + Developer Mode. In normal (cloud) mode use Bambu Handy; see [Printer control and Bambu cloud mode](#printer-control-and-bambu-cloud-mode).
 - 📋 **Print history** — every completed print is logged; view the last 10 with `/history`.
 - 🧵 **Spoolman integration** — auto-deducts usage on completion, alerts when a spool runs low, and creates new spools on demand.
 - 🆕 **AMS filament detection** — notifies you when a new spool is loaded and helps register it in Spoolman.
@@ -113,8 +113,8 @@ one menu message and each submenu has a Back button.
   spools per page with full names in the message; empty spools remain selectable.
   There is no longer an 80-spool cutoff. Adding a spool shows six colors per page
   and still accepts a custom hex color. Used wizard button keyboards are removed.
-- **Print controls:** Pause while running, Resume while paused, light control, and
-  Cancel print with the existing confirmation step.
+- **Print controls:** light control. With `printer_control: true` also Pause while
+  running, Resume while paused, and Cancel print with a confirmation step.
 - **More:** history, Gadget status/retry/webhook setup, diagnostics and all commands.
 
 Telegram's command picker now contains only `/menu`, `/status`, `/cam`, `/ams`,
@@ -135,12 +135,15 @@ prompt accidentally. Mapping still accepts a spool ID typed as a number.
 |---------|-------------|
 | `/cam` | Manual live snapshot (requires HA camera entity) |
 
-### ⚡ Remote Control
+### ⚡ Remote Control (only with `printer_control: true`)
 | Command | Description |
 |---------|-------------|
 | `/pause` | Pause the current print |
 | `/resume` | Resume a paused print |
 | `/cancel` | Cancel the print — asks for confirmation first |
+
+Without printer control these commands only point to Bambu Handy; see
+[Printer control and Bambu cloud mode](#printer-control-and-bambu-cloud-mode).
 
 ### 📦 Spoolman
 | Command | Description |
@@ -266,6 +269,7 @@ reading or a live spool balance. Existing completed prints are not backfilled.
 | `octoeverywhere_notifications` | | Enable the authenticated local OctoEverywhere notification receiver (default: `false`) |
 | `gadget_api_enabled` | | Enable direct camera inspections through Gadget API (default: `false`) |
 | `gadget_api_key` | | Private Gadget API key; password field, required for direct inspections |
+| `printer_control` | | `true` only if the printer is in LAN Only + Developer Mode: enables pause/resume/cancel and Gadget automatic pause (default: `false`) |
 | `gadget_auto_light` | | With direct Gadget checks on: turn the chamber light on when a print starts and off at the end if the bot turned it on (default: `true`) |
 | `gadget_interval_seconds` | | Inspection delay, default `20` seconds; range 20–3600; respects a larger server minimum |
 | `ha_light_entity` | | HA light entity ID (auto-discovered if blank) |
@@ -274,6 +278,32 @@ reading or a live spool balance. Existing completed prints are not backfilled.
 | `bambu_password` | | Bambu Cloud password (for cloud MQTT fallback) |
 
 ---
+
+## Printer control and Bambu cloud mode
+
+Since Bambu's "Authorization Control" firmware, a printer connected to Bambu
+Cloud accepts control commands only from Bambu's own apps. Commands from the bot
+are refused and the printer shows **HMS 0500-0500-0001-0007, "MQTT command
+verification failed"**. Reading the printer still works, so monitoring,
+notifications, `/status`, Spoolman and the Home Assistant sync are unaffected.
+
+- **Default (`printer_control: false`):** no pause, resume or cancel buttons, and
+  those commands only point to Bambu Handy. Gadget still finds problems and sends
+  urgent reminders every minute saying to pause in Bambu Handy; it sends no pause
+  command.
+- **`printer_control: true`:** only if the printer is in **LAN Only + Developer
+  Mode** (printer screen, network settings). That mode disconnects the printer
+  from Bambu Cloud, so Handy no longer works away from home. If the printer still
+  refuses a command, the bot says so once and stops Gadget pause retries.
+
+### Spool changes and Bambu Studio / Handy
+
+Bambu Studio and Handy show the printer's own setting for each AMS slot (from a
+Bambu RFID tag, or set by hand). A Spoolman assignment cannot change it in cloud
+mode. After each assignment, from Telegram or Home Assistant, the bot compares the
+spool with what the printer reports for that slot. If the material or colour
+family differs, it sends a Telegram reminder with the values to set in Handy (or
+on the printer screen). No reminder when they already match.
 
 ## 🛠️ Architecture
 
@@ -510,6 +540,10 @@ with an acknowledgment button; other selected alerts retain their event snapshot
 Events depend on the printer and OctoEverywhere plugin reporting them.
 
 ### Gadget automatic pause and urgent reminders
+
+Automatic pause requires `printer_control: true` (LAN Only + Developer Mode).
+Otherwise the bot sends the same urgent reminders and asks you to pause in
+Bambu Handy; see [Printer control and Bambu cloud mode](#printer-control-and-bambu-cloud-mode).
 
 When direct API mode is off and `octoeverywhere_notifications` is enabled, the
 webhook integration automatically requests **Pause**

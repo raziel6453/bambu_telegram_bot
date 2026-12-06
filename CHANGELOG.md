@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.5.0
+
+- New option `printer_control` (default `false`). Bambu firmware with
+  Authorization Control refuses the bot's pause, resume and cancel unless the
+  printer is in LAN Only + Developer Mode. Without the option those buttons are
+  hidden, the commands point to Bambu Handy, and Gadget sends urgent reminders
+  without sending pause commands.
+- With printer control on, a refused command (HMS 0500-0500-0001-0007) is
+  reported once in Telegram and Gadget stops retrying.
+- After a spool assignment from Telegram or Home Assistant, a Telegram reminder
+  gives the material and colour to set in Bambu Handy when the printer's slot
+  setting differs.
+
 ## 2.4.1
 
 - Removed the experimental `/rfid` command: the A1 accepts `ams_get_rfid`

@@ -327,6 +327,9 @@ class EndToEnd(unittest.TestCase):
         self.slot(2, 42)
         self.assertTrue(self.command(3, 43)["ok"])
         self.slot(3, 43)
+        # An assignment made in Home Assistant reminds in Telegram to set the
+        # printer's own slot in Bambu Handy (the simulated slot is not set).
+        self.expect("Also set it in Bambu Handy")
         self.assertEqual(self.mapping(), {"0": 41, "1": 42, "2": 43})
         self.telegram("/map 4 43", "already assigned")
         self.assertFalse(self.command(4, 42)["ok"])

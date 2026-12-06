@@ -230,7 +230,8 @@ class GuardTest(unittest.TestCase):
 
 class IntegrationTest(unittest.TestCase):
     def setUp(self):
-        self.env = {'_lock': threading.Lock(), '_state': {'start_time': datetime(2026, 11, 17),
+        self.env = {
+            "_command_guard": __import__("types").SimpleNamespace(blocked=False, sent_command=lambda c: None, observe=lambda d: [], state_changed=lambda g: None), "PRINTER_CONTROL": True, "_remind_printer_slot": lambda slot, spool: None,'_lock': threading.Lock(), '_state': {'start_time': datetime(2026, 11, 17),
                     'filename': 'Model', 'gcode_state': 'RUNNING', '_last_print_report': 100,
                     '_live_gcode': True}, '_mqtt_client': Mock(), 'time': Mock(), 'json': json,
                     'PRINTER_SERIAL': 'test', '_gadget_guard': Mock(), 'bot': Mock(),

@@ -159,3 +159,41 @@ def opened_report(spools, key, language, emoji):
         lines.append("אין גלילים פתוחים." if he else "No open rolls.")
     lines.append(f"\n🔒 סגורים: {sealed}" if he else f"\n🔒 Sealed: {sealed}")
     return "\n".join(lines)
+
+
+def printer_slot_reminder(slot, spool, tray, language="en"):
+    """Telegram text asking to set the slot in Bambu Handy, or None when the
+    printer already shows the same material and colour family.
+
+    The printer only accepts filament settings from Bambu's own apps in cloud
+    mode, so the bot can only remind. tray is the printer's report for the slot.
+    """
+    he = language == "he"
+    f = (spool or {}).get("filament") or {}
+    material = str(f.get("material") or "").strip()
+    hexcode = filament_hex(f).strip().lstrip("#")[:6].upper()
+    tray = tray or {}
+    shown_type = str(tray.get("type") or "").strip()
+    shown_hex = str(tray.get("color") or "").strip().lstrip("#")[:6].upper()
+    if shown_type.lower() in ("unknown", "none", "empty"):
+        shown_type = ""
+    if (material and shown_type and material.upper() == shown_type.upper()
+            and color_family(hexcode) and color_family(hexcode) == color_family(shown_hex)):
+        return None
+    vendor = (f.get("vendor") or {}).get("name") or ""
+    name = " ".join(x for x in (vendor, f.get("name")) if x)
+    colour = f"{color_emoji(hexcode)} {color_name(hexcode, language)}".strip()
+    if hexcode:
+        colour += f" (#{hexcode})"
+    want = " · ".join(x for x in (material or ("חומר לא ידוע" if he else "unknown material"), colour) if x)
+    if shown_type:
+        shown = " · ".join(x for x in (shown_type, f"{color_emoji(shown_hex)} {color_name(shown_hex, language)}".strip()) if x)
+    else:
+        shown = "לא מוגדר" if he else "not set"
+    if he:
+        return (f"📝 עדכן גם ב-Bambu Handy (או במסך המדפסת): סלוט {slot} ← {want}\n"
+                f"ספול #{spool.get('id')} {name}\n"
+                f"כרגע המדפסת מציגה: {shown}")
+    return (f"📝 Also set it in Bambu Handy (or on the printer): slot {slot} → {want}\n"
+            f"Spool #{spool.get('id')} {name}\n"
+            f"The printer currently shows: {shown}")

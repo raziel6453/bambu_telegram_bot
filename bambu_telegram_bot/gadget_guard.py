@@ -170,12 +170,14 @@ class GadgetGuard:
                 elif current.get('state') == 'PAUSE':
                     status = 'paused'
                 elif current.get('state') == 'RUNNING':
-                    status = record['status'] if record['status'] in ('requested', 'failed') else 'requested'
+                    status = (record['status'] if record['status'] in ('requested', 'failed', 'blocked')
+                              else 'requested')
                     if record['next_pause'] <= now:
                         record['next_pause'] = now + PAUSE_RETRY_SECONDS
                         self._save()
                         try:
-                            status = 'requested' if self.pause(record['job']) else 'failed'
+                            result = self.pause(record['job'])
+                            status = 'blocked' if result == 'blocked' else 'requested' if result else 'failed'
                         except Exception:
                             status = 'failed'
                 else:
@@ -226,6 +228,8 @@ def urgent_text(record, language):
         'paused': ('⏸️ Printer confirmed paused.', '⏸️ המדפסת אישרה שההדפסה מושהית.'),
         'requested': ('⏳ Pause requested — not yet confirmed. Check the printer now.',
                       '⏳ נשלחה פקודת Pause — העצירה עדיין לא אושרה. בדוק את המדפסת עכשיו.'),
+        'blocked': ('⛔ The printer refuses remote pause in cloud mode. Pause it in Bambu Handy now.',
+                    '⛔ במצב ענן המדפסת לא מקבלת עצירה מרחוק מהבוט. עצור עכשיו ב-Bambu Handy.'),
         'failed': ('❌ Could not send Pause. Pause the printer manually now.',
                    '❌ שליחת Pause נכשלה. עצור את ההדפסה ידנית עכשיו.'),
         'unavailable': ('⚠️ Printer connection/state unavailable. Pause manually if needed.',
