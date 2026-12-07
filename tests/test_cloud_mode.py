@@ -48,6 +48,16 @@ class MenuAndCommandsTest(unittest.TestCase):
         self.assertIn("menu:action:pause", self.actions("RUNNING", True))
         self.assertIn("menu:action:cancel", self.actions("RUNNING", True))
 
+    def test_main_menu_has_light_directly_without_control(self):
+        _, keyboard = menu_view(Types, "en", "main", "RUNNING", control=False)
+        actions = [b.data for b in keyboard.buttons]
+        self.assertIn("menu:action:light", actions)
+        self.assertNotIn("menu:page:control", actions)
+        _, keyboard = menu_view(Types, "en", "main", "RUNNING", control=True)
+        actions = [b.data for b in keyboard.buttons]
+        self.assertIn("menu:page:control", actions)
+        self.assertNotIn("menu:action:light", actions)
+
     def test_commands_point_to_handy_and_send_nothing(self):
         bot, send = Mock(), Mock()
         env = load({"cmd_pause", "cmd_resume", "cmd_cancel", "cb_cancel", "_no_control_text"},

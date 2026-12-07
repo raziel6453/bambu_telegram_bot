@@ -113,7 +113,8 @@ one menu message and each submenu has a Back button.
   spools per page with full names in the message; empty spools remain selectable.
   There is no longer an 80-spool cutoff. Adding a spool shows six colors per page
   and still accepts a custom hex color. Used wizard button keyboards are removed.
-- **Print controls:** light control. With `printer_control: true` also Pause while
+- **Light / Print controls:** the main menu has a 💡 Light button. With
+  `printer_control: true` it is a Print controls page instead, adding Pause while
   running, Resume while paused, and Cancel print with a confirmation step.
 - **More:** history, Gadget status/retry/webhook setup, diagnostics and all commands.
 
