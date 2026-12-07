@@ -22,7 +22,10 @@ def menu_view(types, language, page='main', gcode='', control=True):
             (tr('📷 Camera', '📷 צילום'), 'action:cam'),
             ('🧵 AMS', 'page:ams'),
             (tr('📦 Spools', '📦 גלילים'), 'page:spools'),
-            (tr('🎛️ Print controls', '🎛️ שליטה בהדפסה'), 'page:control'),
+            # Without printer control the page would hold only the light, so
+            # the light button goes straight on the main menu.
+            ((tr('🎛️ Print controls', '🎛️ שליטה בהדפסה'), 'page:control') if control
+             else (tr('💡 Light', '💡 תאורה'), 'action:light')),
             (tr('⚙️ More', '⚙️ עוד'), 'page:more'),
         ]),
         'ams': (tr('🧵 AMS — slots and mapping', '🧵 AMS — סלוטים ומיפוי'), [

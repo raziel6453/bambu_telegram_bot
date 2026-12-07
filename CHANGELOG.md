@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.5.1
+
+- Without printer control, the main menu shows 💡 Light directly instead of a
+  Print controls page that only held the light.
+
 ## 2.5.0
 
 - New option `printer_control` (default `false`). Bambu firmware with
